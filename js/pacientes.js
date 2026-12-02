@@ -115,10 +115,7 @@ const PacientesModule = {
             camerInput.addEventListener('change', (e) => this.handlePhotoUpload(e));
         }
 
-        const docFileInput = document.getElementById('pacientDocFileInput');
-        if (docFileInput) {
-            docFileInput.addEventListener('change', (e) => this.handleDocumentUpload(e));
-        }
+        // El input de documentos lo engancha setupDocumentListeners()
 
         // Drag & Drop para foto del paciente
         const fotoDragZone = document.getElementById('pacientFotoDragZone');
@@ -297,8 +294,12 @@ const PacientesModule = {
         // Fecha de primer consulta / de internamiento / de reingreso según el tipo de servicio
         if (typeof actualizarDatosIngreso === 'function') actualizarDatosIngreso();
 
-        // Configurar event listeners para documentos (cada vez que se abre el modal)
+        // Fotos marcadas para borrar: se borran del servidor al guardar
+        this.documentosEliminados = [];
+
+        // Listeners de documentos y mayúsculas (se enganchan una sola vez)
         this.setupDocumentListeners();
+        this.activarMayusculas();
         
         // Pestañas con permiso propio; si la que quedó abierta no se permite, volver a la primera,
         // y si se permite, mostrar los datos del paciente actual
@@ -467,6 +468,9 @@ const PacientesModule = {
 
         console.log('✓ Formulario encontrado');
 
+        // La ficha del paciente se guarda en mayúsculas (también lo que ya venía escrito)
+        this.convertirFichaAMayusculas();
+
         // Validar en cliente
         console.log('🔍 Validando formulario...');
         const validation = this.validatePacientFormDetailed();
@@ -598,8 +602,11 @@ const PacientesModule = {
                 throw new Error(errorDetail || `Error ${response.status}: ${response.statusText}`);
             }
 
-            const result = await response.json();
-            console.log('✅ Respuesta del servidor:', JSON.stringify(result, null, 2));
+            const respuesta = await response.json();
+            console.log('✅ Respuesta del servidor:', JSON.stringify(respuesta, null, 2));
+            // El servidor responde { message, paciente }: sin desenvolverlo, un paciente nuevo
+            // quedaba sin id y se perdían sus fotos, empresa y responsable
+            const result = respuesta?.paciente || respuesta?.data || respuesta;
             
             // Actualizar estado local
             if (id) {
@@ -798,8 +805,10 @@ const PacientesModule = {
                 
                 for (const categoria in this.documentosTemporales) {
                     const docs = this.documentosTemporales[categoria];
-                    
+
                     for (const doc of docs) {
+                        // Las que tienen id ya están en el servidor: reenviarlas las duplicaba
+                        if (doc.id) continue;
                         try {
                             const payload = {
                                 paciente_id: pacienteId,
@@ -838,6 +847,20 @@ const PacientesModule = {
                 // Limpiar documentos temporales después de guardar
                 this.documentosTemporales = {};
             }
+
+            // Borrar del servidor las fotos que se quitaron de la galería
+            for (const id of this.documentosEliminados || []) {
+                try {
+                    const r = await fetch(`${authManager.apiBaseUrl}/api/documentos-paciente/${encodeURIComponent(id)}`, {
+                        method: 'DELETE',
+                        headers: { 'Authorization': `Bearer ${token}` }
+                    });
+                    if (!r.ok && r.status !== 404) console.error(`❌ No se pudo borrar el documento ${id}: ${r.status}`);
+                } catch (e) {
+                    console.error(`❌ Error al borrar documento ${id}:`, e);
+                }
+            }
+            this.documentosEliminados = [];
 
             // Cerrar modal y recargar datos
             this.closePacientModal();
@@ -1194,12 +1217,11 @@ const PacientesModule = {
                             }
                             this.documentosTemporales[doc.categoria].push(doc);
                         });
-                        
-                        // Mostrar en galería
-                        this.renderDocumentGallery();
                         console.log(`✅ ${documentos.length} documentos cargados`);
                     }
-                    
+                    // Siempre, para no dejar en pantalla las fotos del paciente anterior
+                    this.renderDocumentGallery();
+
                     console.log('✅ Documentos del paciente cargados');
                 } else if (documentosResponse.status === 404) {
                     console.log('ℹ️ Sin documentos registrados');
@@ -1397,7 +1419,6 @@ const PacientesModule = {
     async handleDocumentFiles(files) {
         const fileInput = document.getElementById('pacientDocFileInput');
         const categorySelect = document.getElementById('pacientDocCategory');
-        const gallery = document.getElementById('pacientDocumentsGallery');
 
         if (!categorySelect.value) {
             this.showNotification('⚠️ Por favor selecciona una categoría antes de cargar', 'warning');
@@ -1414,7 +1435,7 @@ const PacientesModule = {
 
             try {
                 console.log(`📸 Procesando archivo: ${file.name} (${file.size} bytes)`);
-                const base64 = await this.fileToBase64(file);
+                const base64 = await this.reducirImagen(file);
                 
                 // Almacenar documento temporal
                 if (!this.documentosTemporales[categoria]) {
@@ -1449,10 +1470,17 @@ const PacientesModule = {
         const gallery = document.getElementById('pacientDocumentsGallery');
         if (!gallery) return;
 
+        // Nombre visible de cada categoría, tomado de la lista del formulario
+        const etiquetas = {};
+        document.querySelectorAll('#pacientDocCategory option').forEach(o => {
+            if (o.value) etiquetas[o.value] = o.textContent.trim();
+        });
+        const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+        // El índice es dentro de su categoría: así se quita la foto correcta
         const documentos = [];
         for (const categoria in this.documentosTemporales) {
-            const docs = this.documentosTemporales[categoria];
-            documentos.push(...docs.map(doc => ({ ...doc, categoria })));
+            this.documentosTemporales[categoria].forEach((doc, idx) => documentos.push({ ...doc, categoria, idx }));
         }
 
         if (documentos.length === 0) {
@@ -1460,24 +1488,100 @@ const PacientesModule = {
             return;
         }
 
-        gallery.innerHTML = documentos.map((doc, idx) => `
+        gallery.innerHTML = documentos.map(doc => `
             <div style="position: relative; text-align: center;">
-                <img src="${doc.contenido}" alt="${doc.nombre_archivo}" 
+                <img src="${esc(doc.contenido)}" alt="${esc(doc.nombre_archivo)}" title="${esc(doc.nombre_archivo)}"
                      style="width: 100%; height: 150px; object-fit: cover; border-radius: 4px; border: 1px solid #ddd;">
-                <div style="margin-top: 5px; font-size: 11px; color: #666;">
-                    ${doc.nombre_archivo.substring(0, 20)}...
+                <div style="margin-top: 5px; font-size: 11px; color: #3498db;">${esc(etiquetas[doc.categoria] || doc.categoria)}</div>
+                <div style="margin-top: 2px; font-size: 10px; color: ${doc.id ? '#999' : '#e67e22'};">
+                    ${doc.id ? esc(this.fechaDocumento(doc.timestamp_carga)) : 'Por guardar'}
                 </div>
-                <div style="margin-top: 5px; font-size: 10px; color: #3498db;">${doc.categoria}</div>
-                <button type="button" style="position: absolute; top: 5px; right: 5px; background: #e74c3c; color: white; border: none; border-radius: 50%; width: 24px; height: 24px; cursor: pointer; font-weight: bold; line-height: 1;"
-                    onclick="PacientesModule.removeDocumentFromGallery('${doc.categoria}', ${idx})">×</button>
+                <button type="button" title="Quitar foto" style="position: absolute; top: 5px; right: 5px; background: #e74c3c; color: white; border: none; border-radius: 50%; width: 24px; height: 24px; cursor: pointer; font-weight: bold; line-height: 1;"
+                    onclick="PacientesModule.removeDocumentFromGallery('${esc(doc.categoria)}', ${doc.idx})">×</button>
             </div>
         `).join('');
     },
 
+    fechaDocumento(fecha) {
+        const d = fecha ? new Date(fecha) : null;
+        return d && !isNaN(d) ? d.toLocaleString('es-GT', { dateStyle: 'short', timeStyle: 'short' }) : 'Guardada';
+    },
+
     /**
-     * Elimina un documento de la galería temporal
+     * Reduce las fotos grandes (celular) para que no pasen del límite del servidor.
+     * Si el navegador no puede leer la imagen, se envía tal cual.
+     */
+    async reducirImagen(file, ladoMaximo = 1600) {
+        const original = await this.fileToBase64(file);
+        try {
+            const img = await new Promise((ok, falla) => {
+                const i = new Image();
+                i.onload = () => ok(i);
+                i.onerror = falla;
+                i.src = original;
+            });
+            const escala = Math.min(1, ladoMaximo / Math.max(img.width, img.height));
+            if (escala === 1 && file.size < 1.5 * 1024 * 1024) return original;
+            const lienzo = document.createElement('canvas');
+            lienzo.width = Math.round(img.width * escala);
+            lienzo.height = Math.round(img.height * escala);
+            const ctx = lienzo.getContext('2d');
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(0, 0, lienzo.width, lienzo.height);
+            ctx.drawImage(img, 0, 0, lienzo.width, lienzo.height);
+            return lienzo.toDataURL('image/jpeg', 0.85);
+        } catch (e) {
+            return original;
+        }
+    },
+
+    // ========================================
+    // MAYÚSCULAS EN LA FICHA DEL PACIENTE (excepto correos)
+    // ========================================
+    esCampoMayusculas(el) {
+        if (el.tagName === 'TEXTAREA') return true;
+        if (el.tagName !== 'INPUT') return false;
+        return ['', 'text', 'tel', 'search'].includes((el.getAttribute('type') || '').toLowerCase());
+    },
+
+    aMayusculas(el) {
+        const valor = el.value.toLocaleUpperCase('es');
+        if (valor === el.value) return;
+        const { selectionStart: inicio, selectionEnd: fin } = el;
+        el.value = valor;
+        try { el.setSelectionRange(inicio, fin); } catch (e) { /* campo sin cursor */ }
+    },
+
+    activarMayusculas() {
+        const modal = document.getElementById('pacientModal');
+        if (!modal || modal.dataset.mayusculas) return;
+        modal.dataset.mayusculas = '1';
+        // Durante una tilde (´ + e) se espera a que termine la letra
+        modal.addEventListener('input', (e) => {
+            if (!e.isComposing && this.esCampoMayusculas(e.target)) this.aMayusculas(e.target);
+        });
+        modal.addEventListener('compositionend', (e) => {
+            if (this.esCampoMayusculas(e.target)) this.aMayusculas(e.target);
+        });
+    },
+
+    convertirFichaAMayusculas() {
+        document.querySelectorAll('#pacientModal input, #pacientModal textarea').forEach(el => {
+            if (this.esCampoMayusculas(el)) this.aMayusculas(el);
+        });
+    },
+
+    /**
+     * Quita una foto de la galería. Si ya estaba guardada, se borra del servidor al guardar.
      */
     removeDocumentFromGallery(categoria, index) {
+        const doc = this.documentosTemporales[categoria]?.[index];
+        if (!doc) return;
+        if (doc.id) {
+            if (!confirm('¿Quitar esta foto? Se borrará al guardar el paciente.')) return;
+            this.documentosEliminados = this.documentosEliminados || [];
+            this.documentosEliminados.push(doc.id);
+        }
         if (this.documentosTemporales[categoria]) {
             this.documentosTemporales[categoria].splice(index, 1);
             if (this.documentosTemporales[categoria].length === 0) {
@@ -1495,7 +1599,9 @@ const PacientesModule = {
         const dragZone = document.getElementById('pacientDocDragZone');
         const fileInput = document.getElementById('pacientDocFileInput');
 
-        if (!dragZone || !fileInput) return;
+        // Se llama cada vez que se abre la ficha: engancharlo de nuevo multiplicaba cada foto
+        if (!dragZone || !fileInput || dragZone.dataset.listo) return;
+        dragZone.dataset.listo = '1';
 
         // Eventos drag & drop
         dragZone.addEventListener('dragover', (e) => {

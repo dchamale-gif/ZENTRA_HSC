@@ -59,34 +59,15 @@ const documentosPacienteController = {
         return res.status(404).json({ error: 'Paciente no encontrado' });
       }
 
-      // Verificar si ya existe documento con esta categoría
-      const existingDoc = await pool.query(
-        'SELECT id FROM documentos_paciente WHERE paciente_id = $1 AND categoria = $2',
-        [paciente_id, categoria]
+      // Cada foto es un documento aparte (antes se reemplazaba la anterior de la misma
+      // categoría, y solo quedaba una foto del responsable o de cómo ingresó el paciente)
+      const result = await pool.query(
+        `INSERT INTO documentos_paciente (id, paciente_id, categoria, nombre_archivo, contenido, timestamp_carga, created_at)
+         VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
+         RETURNING id, paciente_id, categoria, nombre_archivo, timestamp_carga`,
+        [generateId(), paciente_id, categoria, nombre_archivo || null, contenido]
       );
-
-      let result;
-      if (existingDoc.rows.length > 0) {
-        // Actualizar documento existente
-        result = await pool.query(
-          `UPDATE documentos_paciente 
-           SET nombre_archivo = $1, contenido = $2, timestamp_carga = NOW()
-           WHERE paciente_id = $3 AND categoria = $4
-           RETURNING *`,
-          [nombre_archivo || null, contenido, paciente_id, categoria]
-        );
-        console.log(`✅ Documento ${categoria} actualizado para paciente ${paciente_id}`);
-      } else {
-        // Crear nuevo documento
-        const docId = generateId();
-        result = await pool.query(
-          `INSERT INTO documentos_paciente (id, paciente_id, categoria, nombre_archivo, contenido, created_at)
-           VALUES ($1, $2, $3, $4, $5, NOW())
-           RETURNING *`,
-          [docId, paciente_id, categoria, nombre_archivo || null, contenido]
-        );
-        console.log(`✅ Documento ${categoria} creado para paciente ${paciente_id}`);
-      }
+      console.log(`✅ Documento ${categoria} creado para paciente ${paciente_id}`);
 
       return res.status(201).json(result.rows[0]);
     } catch (error) {

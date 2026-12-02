@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-    <link rel="stylesheet" href="css/style.css?v=20261124-3">
+    <link rel="stylesheet" href="css/style.css?v=20261202-1">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="css/tema-botengine.css?v=20261124-3">
     <link rel="stylesheet" href="css/tema-oscuro-auto.css?v=20261124-3">
@@ -3896,7 +3896,7 @@
                     <!-- TAB 7: FOTOGRAFÍAS Y DOCUMENTOS -->
                     <div id="tab-fotografias" class="tab-content">
                         <div class="form-section-title">Carga de Fotografías y Documentos</div>
-                        <p style="color: #666; margin-bottom: 20px;"><i class="fas fa-info-circle"></i> Carga fotografías de documentos importantes (DPI, Documento de Identificación, etc.)</p>
+                        <p style="color: #666; margin-bottom: 20px;"><i class="fas fa-info-circle"></i> Elige primero la categoría y luego agrega las fotos: DPI, foto del responsable o cómo ingresa el paciente (golpes, lesiones). Puedes subir varias por categoría; se guardan al guardar el paciente.</p>
                         
                         <!-- Input hidden para archivos -->
                         <input type="file" id="pacientDocFileInput" accept="image/*" style="display: none;" multiple>
@@ -3926,7 +3926,8 @@
                                 <option value="DocumentoId_Paciente">📄 Documento de Identificación del Paciente</option>
                                 <option value="DPI_Responsable">📄 DPI del Responsable</option>
                                 <option value="DocumentoId_Responsable">📄 Documento de Identificación del Responsable</option>
-                                <option value="Foto_Perfil_Responsable">📸 Foto Perfil Responsable</option>
+                                <option value="Foto_Perfil_Responsable">📸 Foto del Responsable</option>
+                                <option value="Foto_Ingreso_Paciente">📸 Cómo ingresa el paciente (golpes, lesiones)</option>
                                 <option value="Documentos_Medicos">🏥 Documentos Médicos</option>
                                 <option value="Otros">📎 Otros</option>
                             </select>
@@ -6103,7 +6104,7 @@
     
     <!-- Módulos Administrativos -->
     <script src="js/live-search.js?v=20261023-1"></script>
-    <script src="js/pacientes.js?v=20261124-2"></script>
+    <script src="js/pacientes.js?v=20261202-1"></script>
     <script src="js/exportar-excel.js?v=20261024-3"></script>
     <script src="js/pacientes-file-manager.js?v=20261124-3"></script>
     <script src="js/inventario-medicinas.js?v=20261110-1"></script>

@@ -64,10 +64,12 @@ const responsablesController = {
       } else {
         // Insertar
         const result = await pool.query(
-          `INSERT INTO responsables_paciente (paciente_id, nombre, relacion, telefono, email, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
+          // La columna id es texto sin valor automático: sin generarlo aquí, el responsable nunca se guardaba
+          `INSERT INTO responsables_paciente (id, paciente_id, nombre, relacion, telefono, email, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
            RETURNING *`,
-          [paciente_id, nombre || null, relacion || null, telefono || null, email || null]
+          [`RESP-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`,
+           paciente_id, nombre || null, relacion || null, telefono || null, email || null]
         );
         console.log(`✅ Responsable creado para paciente ${paciente_id}`);
         return res.status(201).json(result.rows[0]);

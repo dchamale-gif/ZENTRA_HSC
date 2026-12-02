@@ -12082,3 +12082,12 @@ body.chat-abierto {
     .modal-content.dialogo-lg,
     .modal-overlay .modal-dialog.dialogo-lg { max-width: min(1200px, 92vw); }
 }
+
+/* Ficha del paciente: todo se escribe en mayúsculas (los correos no) */
+#pacientModal input:not([type]),
+#pacientModal input[type="text"],
+#pacientModal input[type="tel"],
+#pacientModal input[type="search"],
+#pacientModal textarea { text-transform: uppercase; }
+#pacientModal input::placeholder,
+#pacientModal textarea::placeholder { text-transform: none; }
