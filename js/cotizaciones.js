@@ -1046,10 +1046,25 @@ const CotizacionesModule = {
         return [...grupos.entries()];
     },
 
+    // Datos fijos del formato "02 Cotizacion_Cuidena" (pie de página y emisor por defecto)
+    FORMATO_CUIDENA: {
+        emisor: 'Cuidena Salud Mental',
+        telefono: '+502 2356-3800',
+        correo: 'informacion@santaclara.com.gt',
+        web: 'www.cuidena.com',
+        direccion: ['15 Av. 36-47, Zona 12', 'Colonia Villa Sol, Guatemala']
+    },
+
+    // "Guatemala, 25 de octubre de 2026"; las fechas sin hora se leen como fecha local
+    fechaLarga(valor) {
+        const texto = String(valor || '');
+        const d = /^\d{4}-\d{2}-\d{2}$/.test(texto) ? new Date(`${texto}T00:00:00`) : new Date(valor || Date.now());
+        return isNaN(d) ? '' : `Guatemala, ${d.toLocaleDateString('es-GT', { day: 'numeric', month: 'long', year: 'numeric' })}`;
+    },
+
     imprimir(c) {
         const e = v => this.e(v);
-        const clinica = (typeof CONFIG !== 'undefined' && CONFIG.CLINICA) || { nombre: 'BotEngine MED' };
-        const tipos = Object.fromEntries(this.TIPOS);
+        const f = this.FORMATO_CUIDENA;
         const total = this.redondear(c.total);
         const porcentaje = this.ivaDe(c);
         const descuento = Number(c.descuento) || 0;
@@ -1058,101 +1073,133 @@ const CotizacionesModule = {
             ? (typeof desglosarIVA === 'function' ? desglosarIVA(total, 12).iva : this.redondear(total - total / 1.12))
             : this.redondear(Number(c.iva_monto) || 0);
         const base = this.redondear(total - iva);
-        const empresa = typeof getEmpresaFacturacion === 'function' ? getEmpresaFacturacion(c.empresa || 'A') : { nombre: this.nombreEmpresa(c.empresa) };
-        const datosEmpresa = [empresa.razonSocial, empresa.nit ? `NIT ${empresa.nit}` : '', empresa.direccion, empresa.telefono].filter(Boolean);
-        const fecha = formatFecha(c.fecha_generada || c.created_at);
-        // Logo propio en img/logo-clinica.png; si no existe se usa el de Zentra
-        const logo = new URL('img/logo-clinica.png', location.href).href;
-        const logoRespaldo = new URL('img/botengine-mark.svg', location.href).href;
+        const empresa = typeof getEmpresaFacturacion === 'function' ? getEmpresaFacturacion(c.empresa || 'A') : {};
+        // "Empresa A/B" es el nombre por defecto de la configuración: entonces va el del formato
+        const nombreEmpresa = (empresa.nombre || '').trim();
+        const emisor = (empresa.razonSocial || '').trim()
+            || (nombreEmpresa && !/^Empresa [AB]$/i.test(nombreEmpresa) ? nombreEmpresa : f.emisor);
+        const nitEmisor = empresa.nit && empresa.nit !== 'CF' ? `NIT ${empresa.nit}` : '';
+        const dirEmisor = [empresa.direccion || f.direccion.join(', '), empresa.telefono || f.telefono].filter(Boolean).join(' · ');
+        const img = (archivo) => e(new URL(`img/${archivo}`, location.href).href);
+        const q = (n) => `Q ${formatNumero(n)}`;
 
-        const filas = this.agruparPorTipo(c.items).map(([tipo, items]) => items.map((i, n) => {
-            const lineas = String(i.contenido || '').split('\n').map(l => l.trim()).filter(Boolean);
+        const cliente = [
+            c.cliente_dpi ? `DPI ${c.cliente_dpi}` : '',
+            c.cliente_responsable ? `Responsable: ${c.cliente_responsable}` : '',
+            [c.cliente_telefono, c.cliente_email].filter(Boolean).join(' · ')
+        ].filter(Boolean);
+
+        const filas = (c.items || []).map(i => {
+            const lineas = String(i.contenido || '').split('\n').map(l => l.trim().replace(/^[-•*]\s*/, '')).filter(Boolean);
             const desc = Number(i.descuento) || 0;
             return `<tr>
-                ${n === 0 ? `<td class="servicio" rowspan="${items.length}">${e(tipos[tipo] || tipo)}</td>` : ''}
-                <td class="obs"><div class="concepto">${e(i.descripcion)}</div>
-                    ${lineas.length ? `<ul>${lineas.map(l => `<li>${e(l.replace(/^[-•*]\s*/, ''))}</li>`).join('')}</ul>` : ''}</td>
                 <td class="cant">${Number(i.cantidad)}</td>
-                <td class="num"><span>Q</span>${formatNumero(i.precio_unitario)}</td>
-                <td class="num"><span>Q</span>${formatNumero(i.total)}
-                    ${desc ? `<small>Desc. ${formatQ(desc)}</small>` : ''}</td>
+                <td class="desc">${e(i.descripcion)}${lineas.length ? `<ul>${lineas.map(l => `<li>${e(l)}</li>`).join('')}</ul>` : ''}</td>
+                <td class="num">${q(i.precio_unitario)}</td>
+                <td class="num">${q(i.total)}${desc ? `<small>Desc. ${q(desc)}</small>` : ''}</td>
             </tr>`;
-        }).join('')).join('');
+        }).join('');
+
+        const validez = c.vigencia_dias
+            ? `${Number(c.vigencia_dias)} días${c.valida_hasta ? ` (hasta el ${formatFecha(c.valida_hasta)})` : ''}`
+            : (c.valida_hasta ? `hasta el ${formatFecha(c.valida_hasta)}` : '');
 
         const html = `<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><title>Cotización ${e(c.numero)}</title>
 <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: Calibri, 'Segoe UI', Arial, sans-serif; color: #111; font-size: 13px; line-height: 1.35; padding: 24px; }
-    .doc { max-width: 860px; margin: 0 auto; }
-    .cabecera { display: flex; align-items: flex-start; gap: 16px; }
-    .cabecera-izq { flex: 1; }
-    .empresa { margin-bottom: 10px; }
-    .empresa strong { display: block; font-size: 17px; text-transform: uppercase; }
-    .empresa span { display: block; font-size: 11.5px; color: #444; }
-    .barra { background: #2f8fce; color: #fff; text-align: center; font-size: 19px; padding: 10px 12px; }
-    .logo { width: 150px; height: 120px; object-fit: contain; flex-shrink: 0; }
-    .numero { display: grid; grid-template-columns: 1fr 1fr; margin: 26px 0 30px; }
-    .datos div { margin-bottom: 6px; }
-    .datos span { display: inline-block; min-width: 170px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 22px; }
-    th { background: #2f8fce; color: #fff; font-weight: 400; padding: 4px 6px; border: 2px solid #111; }
-    td { border: 2px solid #111; padding: 4px 8px; vertical-align: middle; }
-    td.servicio { width: 19%; font-size: 14px; }
-    td.obs { width: 37%; }
-    td.obs .concepto { font-weight: 600; }
-    td.obs ul { list-style: none; padding-left: 8px; }
-    td.obs li::before { content: '- '; }
-    td.cant { width: 13%; text-align: center; }
-    td.num { width: 15.5%; text-align: right; white-space: nowrap; }
-    td.num span { float: left; }
-    td.num small { display: block; font-size: 10.5px; color: #555; }
-    .totales td { border: 2px solid #111; text-align: center; }
-    .totales td.vacio { border: 0; }
-    .totales td.valor { text-align: right; white-space: nowrap; }
-    .totales td.valor span { float: left; }
-    .totales tr.total td:not(.vacio) { font-weight: 700; }
-    .notas { margin-top: 18px; font-size: 12px; }
-    .vigencia { margin-top: 6px; font-size: 12px; color: #444; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #1B1D55; font-size: 10pt; line-height: 1.35; padding: 24px; }
+    .doc { max-width: 760px; margin: 0 auto; }
+    .cabecera { display: flex; justify-content: space-between; align-items: flex-start; }
+    .cabecera .icono { width: 78px; height: auto; }
+    .titulo { text-align: right; }
+    .titulo h1 { font-size: 28pt; font-weight: 700; color: #2E5096; line-height: 1.1; margin-bottom: 6px; }
+    .titulo p { font-size: 11pt; color: #6E6E73; }
+    .partes { display: grid; grid-template-columns: 1.6fr 1fr; gap: 24px; margin: 34px 0 22px; }
+    .partes h2 { font-size: 11pt; font-weight: 700; color: #2E5096; margin-bottom: 6px; }
+    .partes p { font-size: 10pt; }
+    .partes p.nombre { font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; }
+    thead th { background: #1B1D55; color: #fff; font-size: 9pt; font-weight: 700; text-align: left; padding: 11px 10px; letter-spacing: .3px; }
+    tbody td { border-bottom: 1px solid #D9D4C8; padding: 8px 10px; vertical-align: middle; }
+    td.cant { width: 11%; }
+    td.desc ul { list-style: none; margin-top: 2px; font-size: 9pt; color: #4a4c7a; }
+    td.desc li::before { content: '– '; }
+    th.num, td.num { width: 19%; white-space: nowrap; }
+    td.num small { display: block; font-size: 8.5pt; color: #6E6E73; }
+    .pie-tabla { display: grid; grid-template-columns: 1.6fr 1fr; gap: 24px; margin-top: 16px; align-items: start; }
+    .nota { border-left: 4px solid #A97ACB; padding: 4px 10px; font-weight: 700; margin-bottom: 12px; }
+    .nota span { font-weight: 400; }
+    .totales div { display: flex; justify-content: space-between; padding: 6px 10px; font-weight: 700; }
+    .totales div span:last-child { font-weight: 400; }
+    .totales .total { background: #2E5096; color: #fff; font-size: 14pt; padding: 12px 10px; margin-top: 8px; }
+    .totales .total span:last-child { font-weight: 700; }
+    .elaboro { margin-top: 10px; font-size: 9pt; color: #6E6E73; }
+    .pie { display: flex; justify-content: space-between; align-items: center; margin-top: 48px; }
+    .pie .logo { width: 220px; height: auto; }
+    .contacto { font-size: 9pt; color: #2E5096; }
+    .contacto div { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
+    .contacto img { width: 13px; height: 13px; object-fit: contain; }
+    .contacto .sin-icono { padding-left: 21px; }
     @media print {
         body { padding: 0; }
-        @page { size: letter; margin: 12mm; }
-        .barra, th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        tr { page-break-inside: avoid; }
+        @page { size: letter; margin: 8mm; }
+        thead th, .totales .total { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        tr, .pie-tabla, .pie { page-break-inside: avoid; }
     }
 </style></head>
 <body><div class="doc">
 <div class="cabecera">
-    <div class="cabecera-izq">
-        <div class="empresa"><strong>${e(empresa.nombre)}</strong>${empresa.eslogan ? `<span>${e(empresa.eslogan)}</span>` : ''}
-            ${datosEmpresa.length ? `<span>${datosEmpresa.map(e).join(' · ')}</span>` : ''}</div>
-        <div class="barra">Cotización de servicios hospitalarios</div>
-        <div class="numero"><span>Número de cotización</span><span>${e(c.numero)}</span></div>
-        <div class="datos">
-            <div><span>Nombre del cotizador:</span>${e(c.cotizador_nombre || '')}</div>
-            <div><span>Fecha:</span>${e(fecha)}</div>
-            <div><span>Nombre del paciente:</span>${e(c.cliente_nombre)}</div>
-            <div><span>Familiar / Responsable:</span>${e(c.cliente_responsable || '')}</div>
-            <div><span>Teléfono de contacto:</span>${e(c.cliente_telefono || '')}</div>
-            ${c.motivo ? `<div><span>Motivo:</span>${e(c.motivo)}</div>` : ''}
-        </div>
+    <img class="icono" src="${img('cuidena-icono.png')}" alt="Cuidena">
+    <div class="titulo">
+        <h1>Cotización</h1>
+        <p>No. ${e(c.numero)}</p>
+        <p>${e(this.fechaLarga(c.fecha_generada || c.created_at))}</p>
     </div>
-    <img class="logo" src="${e(logo)}" alt="${e(clinica.nombre || '')}" onerror="if (this.src !== '${e(logoRespaldo)}') this.src = '${e(logoRespaldo)}'; else this.remove();">
+</div>
+<div class="partes">
+    <div>
+        <h2>CLIENTE</h2>
+        <p class="nombre">${e(c.cliente_nombre || '')}</p>
+        ${cliente.map(l => `<p>${e(l)}</p>`).join('')}
+        ${c.motivo ? `<p>Motivo: ${e(c.motivo)}</p>` : ''}
+    </div>
+    <div>
+        <h2>EMISOR</h2>
+        <p class="nombre">${e(emisor)}</p>
+        ${nitEmisor ? `<p>${e(nitEmisor)}</p>` : ''}
+        <p>${e(dirEmisor)}</p>
+    </div>
 </div>
 <table>
-    <thead><tr><th>Servicio</th><th>Observaciones</th><th>Cant</th><th>Costo Unitario</th><th>Total</th></tr></thead>
+    <thead><tr><th>CANT.</th><th>DESCRIPCIÓN</th><th class="num">P. UNITARIO</th><th class="num">TOTAL</th></tr></thead>
     <tbody>${filas}</tbody>
-    <tbody class="totales">
-        ${descuento ? `
-        <tr><td class="vacio"></td><td colspan="3">Suma de conceptos</td><td class="valor"><span>Q</span>${formatNumero(c.subtotal)}</td></tr>
-        <tr><td class="vacio"></td><td colspan="3">Descuentos</td><td class="valor"><span>Q</span>-${formatNumero(descuento)}</td></tr>` : ''}
-        <tr><td class="vacio"></td><td colspan="3">Subtotal</td><td class="valor"><span>Q</span>${formatNumero(base)}</td></tr>
-        ${porcentaje === 0 ? '' : `<tr><td class="vacio"></td><td colspan="3">IVA${porcentaje ? ` ${porcentaje}%` : ''}</td><td class="valor"><span>Q</span>${formatNumero(iva)}</td></tr>`}
-        <tr class="total"><td class="vacio"></td><td colspan="3">TOTAL</td><td class="valor"><span>Q</span>${formatNumero(total)}</td></tr>
-    </tbody>
 </table>
-${c.notas ? `<p class="notas"><strong>Condiciones:</strong> ${e(c.notas)}</p>` : ''}
-<p class="vigencia">Cotización válida hasta el ${c.valida_hasta ? e(formatFecha(c.valida_hasta)) : '—'}.</p>
+<div class="pie-tabla">
+    <div>
+        ${validez ? `<p class="nota">Validez: <span>${e(validez)}</span></p>` : ''}
+        ${c.notas ? `<p class="nota">Condiciones: <span>${e(c.notas)}</span></p>` : ''}
+        ${c.cotizador_nombre ? `<p class="elaboro">Elaboró: ${e(c.cotizador_nombre)}</p>` : ''}
+    </div>
+    <div class="totales">
+        ${descuento ? `
+        <div><span>Suma de conceptos</span><span>${q(c.subtotal)}</span></div>
+        <div><span>Descuentos</span><span>-${q(descuento)}</span></div>` : ''}
+        <div><span>Subtotal</span><span>${q(base)}</span></div>
+        ${porcentaje === 0 ? '' : `<div><span>IVA${porcentaje ? ` (${porcentaje}%)` : ''}</span><span>${q(iva)}</span></div>`}
+        <div class="total"><span>TOTAL</span><span>${q(total)}</span></div>
+    </div>
+</div>
+<div class="pie">
+    <img class="logo" src="${img('cuidena-logo.png')}" alt="Cuidena Salud Mental">
+    <div class="contacto">
+        <div><img src="${img('cot-telefono.png')}" alt="">${e(f.telefono)}</div>
+        <div><img src="${img('cot-correo.svg')}" alt="">${e(f.correo)}</div>
+        <div><img src="${img('cot-web.png')}" alt="">${e(f.web)}</div>
+        <div><img src="${img('cot-ubicacion.png')}" alt="">${e(f.direccion[0])}</div>
+        <div class="sin-icono">${e(f.direccion[1])}</div>
+    </div>
+</div>
 </div></body></html>`;
 
         const ventana = window.open('', '_blank', 'width=900,height=900');
@@ -1162,7 +1209,10 @@ ${c.notas ? `<p class="notas"><strong>Condiciones:</strong> ${e(c.notas)}</p>` :
         }
         ventana.document.write(html);
         ventana.document.close();
-        setTimeout(() => ventana.print(), 300);
+        // Imprimir cuando ya cargaron los logos (si no, salen en blanco en la primera impresión)
+        const imagenes = [...ventana.document.images].map(i => i.complete ? null : new Promise(ok => { i.onload = i.onerror = ok; }));
+        Promise.race([Promise.all(imagenes), new Promise(ok => setTimeout(ok, 3000))])
+            .then(() => ventana.print());
     }
 };
 
