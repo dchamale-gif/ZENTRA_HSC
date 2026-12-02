@@ -106,7 +106,9 @@ const HistoriaPanelModule = {
         signoForm: null, // null, 'nueva' o el id de la toma de signos vitales que se corrige
         refrescando: false,
         cargando: false,
-        cambios: { historia: false, antecedentes: false }
+        cambios: { historia: false, antecedentes: false },
+        traduciendo: null, // id de la orden que enfermería traduce en la pestaña Órdenes
+        traduccionCambios: false
     },
 
     // ---------- Utilidades ----------
@@ -126,8 +128,13 @@ const HistoriaPanelModule = {
         return this.state.cambios.historia || this.state.cambios.antecedentes;
     },
 
+    // Antes de cambiar de paciente, historia o pestaña; si se sigue, se cierra la traducción abierta
     confirmarDescartar() {
-        return !this.hayCambios() || confirm('Hay cambios sin guardar en la historia clínica. ¿Descartarlos?');
+        if (this.state.traduccionCambios && !confirm('Hay cambios sin guardar en la traducción de enfermería. ¿Descartarlos?')) return false;
+        if (this.hayCambios() && !confirm('Hay cambios sin guardar en la historia clínica. ¿Descartarlos?')) return false;
+        this.state.traduciendo = null;
+        this.state.traduccionCambios = false;
+        return true;
     },
 
     async api(path = '', options = {}) {
@@ -294,7 +301,7 @@ const HistoriaPanelModule = {
         });
 
         window.addEventListener('beforeunload', e => {
-            if (this.hayCambios()) e.preventDefault();
+            if (this.hayCambios() || this.state.traduccionCambios) e.preventDefault();
         });
 
         // Órdenes, transcripciones o historias que cambiaron en otra pantalla, ventana o usuario
@@ -318,7 +325,7 @@ const HistoriaPanelModule = {
 
     // Alguien está escribiendo: el refresco automático espera
     ocupado() {
-        if (this.hayCambios() || this.state.editandoNota || this.state.evolucionForm || this.state.signoForm || document.querySelector('.hc2-dialogo')) return true;
+        if (this.hayCambios() || this.state.editandoNota || this.state.evolucionForm || this.state.signoForm || this.state.traduciendo || document.querySelector('.hc2-dialogo')) return true;
         if (document.querySelector('#hc2Contenido [data-hc2-nota="texto"]')?.value.trim()) return true;
         const activo = document.activeElement;
         return !!activo?.closest('#hc2Historia') && activo.matches('input, textarea, select') && !activo.closest('.hc2-nota-form');
@@ -336,6 +343,8 @@ const HistoriaPanelModule = {
     },
 
     async alCambiarOrdenes() {
+        // Enfermería está escribiendo una traducción: no se le borra; se verá al guardar o cancelar
+        if (this.state.traduccionCambios) return;
         const pacienteId = this.state.pacienteId;
         const conCambios = this.hayCambios();
         const veiaActual = this.esActual();
@@ -509,6 +518,10 @@ const HistoriaPanelModule = {
         if (!forzar && String(pacienteId) !== String(this.state.pacienteId) && !this.confirmarDescartar()) return;
         const p = this.paciente(pacienteId);
         if (!p) return;
+        if (String(p.id) !== String(this.state.pacienteId)) {
+            this.state.traduciendo = null;
+            this.state.traduccionCambios = false;
+        }
         this.state.pacienteId = p.id;
         this.state.cambios = { historia: false, antecedentes: false };
         HistoriaClinicaModule.state.pacienteSeleccionado = JSON.parse(JSON.stringify(p));
@@ -978,6 +991,7 @@ const HistoriaPanelModule = {
         const aviso = `${!this.esActual() || h.estado === 'cerrada' ? `<p class="hc2-nota-local"><i class="fas fa-lock" aria-hidden="true"></i> Historia ${h.estado === 'cerrada' ? 'cerrada' : 'anterior'} del ${this.fecha(h.fecha)}: sus registros quedan en solo lectura.</p>` : ''}
             ${error ? `<p class="hc2-aviso">${this.e(error)}</p>` : ''}`;
         contenido.innerHTML = pestana === 'ordenes' ? this.htmlOrdenes(ordenes, aviso) : this.htmlNotas(aviso);
+        if (pestana === 'ordenes' && this.state.traduciendo) this.conectarTraduccion(contenido);
         if (pestana === 'notas' && !this.state.refrescando) contenido.querySelector('[data-hc2-nota="texto"]')?.focus({ preventScroll: true });
     },
 
@@ -997,8 +1011,43 @@ const HistoriaPanelModule = {
         const pendientes = ordenes.filter(o => o.estado === 'pendiente').length;
         return `${barra}
             <p class="ficha-ordenes-resumen">${ordenes.length} ${ordenes.length === 1 ? 'orden' : 'órdenes'}${pendientes ? ` · ${pendientes} pendiente${pendientes === 1 ? '' : 's'}` : ''}</p>
-            ${ordenes.map(o => OrdenesEnfermeriaModule.htmlTarjetaOrden(o, puedeAbrir)).join('')}
+            ${ordenes.map(o => OrdenesEnfermeriaModule.htmlTarjetaOrden(o, puedeAbrir, {
+                traducirAqui: abierta,
+                editando: abierta && String(o.id) === String(this.state.traduciendo)
+            })).join('')}
             ${aviso}`;
+    },
+
+    // Editor de enfermería dentro de la tarjeta de la orden (pestaña Órdenes)
+    conectarTraduccion(contenido) {
+        const form = contenido.querySelector('[data-oe-editor]');
+        if (!form) {
+            // La orden que se traducía ya no está (otra historia, se eliminó o se cerró la historia)
+            this.state.traduciendo = null;
+            this.state.traduccionCambios = false;
+            return;
+        }
+        form._orden = this.state.ordenes.find(o => String(o.id) === String(form.dataset.orden));
+        const cerrar = () => {
+            this.state.traduciendo = null;
+            this.state.traduccionCambios = false;
+        };
+        OrdenesEnfermeriaModule.conectarEditor(form, {
+            cambio: () => { this.state.traduccionCambios = true; },
+            guardado: async () => {
+                cerrar();
+                await this.renderContenido();
+            },
+            cancelar: () => {
+                if (this.state.traduccionCambios && !confirm('¿Descartar los cambios de la traducción?')) return;
+                cerrar();
+                this.renderContenido();
+            }
+        });
+        if (!this.state.refrescando) {
+            form.closest('.ficha-orden')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            form.querySelector('[data-oe="catalogo-buscar"]')?.focus({ preventScroll: true });
+        }
     },
 
     turnoActual() {
@@ -1537,6 +1586,14 @@ const HistoriaPanelModule = {
         if (historia) return this.verHistoria(historia.dataset.hc2Historia);
         const transcribir = e.target.closest('[data-ficha-orden]');
         if (transcribir) return OrdenesEnfermeriaModule.abrir(transcribir.dataset.fichaOrden);
+        // Traducir la orden ahí mismo, en su tarjeta
+        const traducir = e.target.closest('[data-hc2-traducir]');
+        if (traducir) {
+            if (this.state.traduccionCambios && !confirm('Hay cambios sin guardar en otra traducción. ¿Descartarlos?')) return;
+            this.state.traduciendo = traducir.dataset.hc2Traducir;
+            this.state.traduccionCambios = false;
+            return this.renderContenido();
+        }
 
         const accion = e.target.closest('[data-hc2]')?.dataset.hc2;
         const acciones = {

@@ -66,49 +66,82 @@ const OrdenesEnfermeriaModule = {
         });
 
         const panel = document.getElementById('oeEnfermeria');
-        panel?.addEventListener('input', e => {
-            if (e.target.id === 'oeCatalogoBuscar') return this.buscarEnCatalogo(e.target.value);
-            this.state.sinGuardar = true;
-        });
-        panel?.addEventListener('change', e => {
-            if (e.target.id !== 'oeCatalogoBuscar') this.state.sinGuardar = true;
-        });
-        panel?.addEventListener('focusin', e => {
-            if (e.target.id === 'oeCatalogoBuscar') this.cargarCatalogo();
-        });
-        panel?.addEventListener('keydown', e => {
-            if (e.target.id !== 'oeCatalogoBuscar') return;
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                document.querySelector('#oeCatalogoResultados [data-oe-catalogo]')?.click();
+        if (panel) this.conectarEditor(panel, {
+            cambio: () => { this.state.sinGuardar = true; },
+            guardado: async () => {
+                this.state.sinGuardar = false;
+                await this.cargar();
             }
-            if (e.key === 'Escape') {
-                e.target.value = '';
-                this.buscarEnCatalogo('');
-            }
-            if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                document.querySelector('#oeCatalogoResultados [data-oe-catalogo]')?.focus();
-            }
-        });
-        panel?.addEventListener('click', e => {
-            const item = e.target.closest('[data-oe-catalogo]');
-            if (item) return this.agregarDelCatalogo(Number(item.dataset.oeCatalogo));
-            const accion = e.target.closest('[data-oe-accion]');
-            if (!accion) return;
-            const { oeAccion, indice } = accion.dataset;
-            if (oeAccion === 'agregar') this.agregarFila();
-            if (oeAccion === 'quitar') this.quitarFila(Number(indice));
-            if (oeAccion === 'servicios') this.agregarServiciosDelMedico();
-            if (oeAccion === 'eliminar') this.eliminar();
-        });
-        panel?.addEventListener('submit', e => {
-            e.preventDefault();
-            this.guardar();
         });
 
         window.addEventListener('beforeunload', e => {
             if (this.state.sinGuardar) e.preventDefault();
+        });
+    },
+
+    // ---------- Editor de la traducción ----------
+    // El editor vive en esta pantalla y dentro de la historia clínica, a veces los dos a la vez:
+    // cada uno es un formulario [data-oe-editor] y todo se busca dentro de él, nunca por id.
+    // ctx: { cambio(), guardado(orden), cancelar?() }
+    parte(raiz, nombre) {
+        return raiz?.querySelector(`[data-oe="${nombre}"]`) || null;
+    },
+
+    conectarEditor(contenedor, ctx) {
+        const raizDe = e => e.target.closest('[data-oe-editor]');
+        const esBuscador = e => e.target.matches('[data-oe="catalogo-buscar"]');
+        contenedor.addEventListener('input', e => {
+            const raiz = raizDe(e);
+            if (!raiz) return;
+            if (esBuscador(e)) return this.buscarEnCatalogo(raiz, e.target.value);
+            ctx.cambio();
+        });
+        contenedor.addEventListener('change', e => {
+            if (raizDe(e) && !esBuscador(e)) ctx.cambio();
+        });
+        contenedor.addEventListener('focusin', e => {
+            if (esBuscador(e)) this.cargarCatalogo();
+        });
+        contenedor.addEventListener('keydown', e => {
+            if (!esBuscador(e)) return;
+            const raiz = raizDe(e);
+            const primero = () => this.parte(raiz, 'catalogo-resultados')?.querySelector('[data-oe-catalogo]');
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                primero()?.click();
+            }
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                e.target.value = '';
+                this.buscarEnCatalogo(raiz, '');
+            }
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                primero()?.focus();
+            }
+        });
+        contenedor.addEventListener('click', e => {
+            const raiz = raizDe(e);
+            if (!raiz) return;
+            const item = e.target.closest('[data-oe-catalogo]');
+            if (item) {
+                this.agregarDelCatalogo(raiz, Number(item.dataset.oeCatalogo));
+                return ctx.cambio();
+            }
+            const accion = e.target.closest('[data-oe-accion]');
+            if (!accion) return;
+            const { oeAccion, indice } = accion.dataset;
+            if (oeAccion === 'agregar') { this.agregarFila(raiz); ctx.cambio(); }
+            if (oeAccion === 'quitar') { this.quitarFila(raiz, Number(indice)); ctx.cambio(); }
+            if (oeAccion === 'servicios') { this.agregarServiciosDelMedico(raiz); ctx.cambio(); }
+            if (oeAccion === 'eliminar') this.eliminar(raiz, ctx);
+            if (oeAccion === 'cancelar') ctx.cancelar?.();
+        });
+        contenedor.addEventListener('submit', e => {
+            const raiz = raizDe(e);
+            if (!raiz) return;
+            e.preventDefault();
+            this.guardar(raiz, ctx);
         });
     },
 
@@ -202,16 +235,18 @@ const OrdenesEnfermeriaModule = {
                 return [];
             }
             this.state.catalogo = lista.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-            const buscador = document.getElementById('oeCatalogoBuscar');
-            if (buscador?.value) this.buscarEnCatalogo(buscador.value);
+            // Quien ya escribió mientras cargaba ve sus resultados
+            document.querySelectorAll('[data-oe="catalogo-buscar"]').forEach(buscador => {
+                if (buscador.value) this.buscarEnCatalogo(buscador.closest('[data-oe-editor]'), buscador.value);
+            });
             return this.state.catalogo;
         });
         return this._catalogoPromesa;
     },
 
-    buscarEnCatalogo(texto) {
-        const resultados = document.getElementById('oeCatalogoResultados');
-        const buscador = document.getElementById('oeCatalogoBuscar');
+    buscarEnCatalogo(raiz, texto) {
+        const resultados = this.parte(raiz, 'catalogo-resultados');
+        const buscador = this.parte(raiz, 'catalogo-buscar');
         if (!resultados) return;
         const termino = this.normalizar(texto).trim();
         if (!termino) {
@@ -223,9 +258,9 @@ const OrdenesEnfermeriaModule = {
             resultados.innerHTML = '<li class="oe-catalogo-vacio">Cargando catálogo…</li>';
         } else {
             const palabras = termino.split(/\s+/);
-            this._coincidencias = this.state.catalogo.filter(item => palabras.every(p => item.busqueda.includes(p))).slice(0, 8);
-            resultados.innerHTML = this._coincidencias.length
-                ? this._coincidencias.map((item, i) => `
+            raiz._coincidencias = this.state.catalogo.filter(item => palabras.every(p => item.busqueda.includes(p))).slice(0, 8);
+            resultados.innerHTML = raiz._coincidencias.length
+                ? raiz._coincidencias.map((item, i) => `
                     <li role="option">
                         <button type="button" class="oe-catalogo-item" data-oe-catalogo="${i}">
                             <span>${escapeHtml(item.nombre)}${item.detalle ? ` <small>${escapeHtml(item.detalle)}</small>` : ''}</span>
@@ -238,24 +273,23 @@ const OrdenesEnfermeriaModule = {
         buscador?.setAttribute('aria-expanded', 'true');
     },
 
-    agregarDelCatalogo(indice) {
-        const item = this._coincidencias?.[indice];
+    agregarDelCatalogo(raiz, indice) {
+        const item = raiz._coincidencias?.[indice];
         if (!item) return;
-        const filas = this.leerFilas().filter(f => f.descripcion || f.dosis || f.via || f.frecuencia || f.horario);
+        const filas = this.leerFilas(raiz).filter(f => f.descripcion || f.dosis || f.via || f.frecuencia || f.horario);
         filas.push(this.filaVacia({
             tipo: item.origen === 'medicina' ? 'medicamento' : 'concepto',
             descripcion: item.nombre,
             catalogo: { origen: item.origen, id: item.id, codigo: item.codigo, nombre: item.nombre, detalle: item.detalle }
         }));
-        this.redibujarFilas(filas);
-        this.state.sinGuardar = true;
-        const buscador = document.getElementById('oeCatalogoBuscar');
+        this.redibujarFilas(raiz, filas);
+        const buscador = this.parte(raiz, 'catalogo-buscar');
         if (buscador) {
             buscador.value = '';
-            this.buscarEnCatalogo('');
+            this.buscarEnCatalogo(raiz, '');
         }
         // Siguiente paso natural: la dosis de lo que se acaba de agregar
-        document.querySelector('#oeFilas .oe-fila:last-child [data-campo="dosis"]')?.focus();
+        this.parte(raiz, 'filas')?.querySelector('.oe-fila:last-child [data-campo="dosis"]')?.focus();
     },
 
     // ---------- Carga ----------
@@ -417,21 +451,21 @@ const OrdenesEnfermeriaModule = {
             </section>` : ''}`;
     },
 
+    // Lo de una historia clínica cerrada queda en solo lectura
+    editable(o) {
+        return this.puedeEditar() && o.historia_estado !== 'cerrada';
+    },
+
     renderEnfermeria(o) {
         const panel = document.getElementById('oeEnfermeria');
         if (!panel) return;
-        // Lo de una historia clínica cerrada queda en solo lectura
-        const editable = this.puedeEditar() && o.historia_estado !== 'cerrada';
-        const indicaciones = (o.indicaciones && o.indicaciones.length)
-            ? o.indicaciones
-            : (editable ? [this.filaVacia()] : []);
         const s = this.situacion(o);
         const autor = o.enfermeria_id
             ? `Última actualización: ${escapeHtml(o.actualizado_por_nombre || o.creado_por_nombre || '—')} · ${escapeHtml(typeof formatFechaHora === 'function' ? formatFechaHora(o.enfermeria_actualizada) : String(o.enfermeria_actualizada || ''))}`
             : 'Todavía no se ha traducido esta orden.';
 
         panel.innerHTML = `
-            <form class="oe-form" novalidate>
+            <form class="oe-form" data-oe-editor data-prefijo="oe" novalidate>
                 <header class="oe-panel-header">
                     <div>
                         <span class="oe-panel-etiqueta"><i class="fas fa-user-nurse" aria-hidden="true"></i> Orden de enfermería</span>
@@ -440,7 +474,19 @@ const OrdenesEnfermeriaModule = {
                     </div>
                     <span class="oe-situacion oe-situacion-${s.clave}">${s.texto}</span>
                 </header>
+                ${this.htmlEditor(o, 'oe')}
+            </form>`;
+        panel.querySelector('[data-oe-editor]')._orden = o;
+    },
 
+    // Cuerpo del editor (avisos, catálogo, indicaciones, observaciones y botones).
+    // prefijo: distingue los id de cada editor cuando hay más de uno en la página.
+    htmlEditor(o, prefijo, { cancelar = false } = {}) {
+        const editable = this.editable(o);
+        const indicaciones = (o.indicaciones && o.indicaciones.length)
+            ? o.indicaciones
+            : (editable ? [this.filaVacia()] : []);
+        return `
                 ${o.orden_cambio ? `
                 <div class="oe-aviso" role="status">
                     <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
@@ -459,31 +505,31 @@ const OrdenesEnfermeriaModule = {
 
                 ${editable ? `
                 <div class="oe-catalogo">
-                    <label for="oeCatalogoBuscar">Agregar medicina o concepto del catálogo</label>
+                    <label for="${prefijo}CatalogoBuscar">Agregar medicina o concepto del catálogo</label>
                     <div class="saldo-busqueda">
                         <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
-                        <input type="search" id="oeCatalogoBuscar" placeholder="Buscar por nombre o código" autocomplete="off"
-                            role="combobox" aria-expanded="false" aria-controls="oeCatalogoResultados" aria-autocomplete="list">
+                        <input type="search" id="${prefijo}CatalogoBuscar" data-oe="catalogo-buscar" placeholder="Buscar por nombre o código" autocomplete="off"
+                            role="combobox" aria-expanded="false" aria-controls="${prefijo}CatalogoResultados" aria-autocomplete="list">
                     </div>
-                    <ul class="oe-catalogo-resultados" id="oeCatalogoResultados" role="listbox" aria-label="Resultados del catálogo" hidden></ul>
+                    <ul class="oe-catalogo-resultados" id="${prefijo}CatalogoResultados" data-oe="catalogo-resultados" role="listbox" aria-label="Resultados del catálogo" hidden></ul>
                 </div>
-                <div class="oe-filas" id="oeFilas">
-                    ${indicaciones.map((item, i) => this.renderFila(item, i)).join('')}
+                <div class="oe-filas" data-oe="filas">
+                    ${indicaciones.map((item, i) => this.renderFila(item, i, prefijo)).join('')}
                 </div>
                 <div class="oe-acciones-filas">
                     <button type="button" class="btn btn-secondary" data-oe-accion="agregar"><i class="fas fa-plus" aria-hidden="true"></i> Agregar indicación</button>
                     ${(o.servicios || []).length ? `<button type="button" class="btn btn-outline" data-oe-accion="servicios"><i class="fas fa-arrow-right" aria-hidden="true"></i> Traer servicios solicitados</button>` : ''}
                 </div>
                 <div class="form-group oe-observaciones">
-                    <label for="oeObservaciones">Observaciones de enfermería</label>
-                    <textarea id="oeObservaciones" rows="3" maxlength="2000" placeholder="Alergias, precauciones, coordinación con otros turnos…">${escapeHtml(o.observaciones || '')}</textarea>
+                    <label for="${prefijo}Observaciones">Observaciones de enfermería</label>
+                    <textarea id="${prefijo}Observaciones" data-oe="observaciones" rows="3" maxlength="2000" placeholder="Alergias, precauciones, coordinación con otros turnos…">${escapeHtml(o.observaciones || '')}</textarea>
                 </div>
                 <footer class="oe-pie">
                     ${o.enfermeria_id ? '<button type="button" class="btn btn-outline oe-eliminar" data-oe-accion="eliminar"><i class="fas fa-trash" aria-hidden="true"></i> Eliminar</button>' : ''}
-                    <button type="submit" class="btn btn-primary" id="oeGuardar"><i class="fas fa-floppy-disk" aria-hidden="true"></i> Guardar orden de enfermería</button>
+                    ${cancelar ? '<button type="button" class="btn btn-secondary" data-oe-accion="cancelar">Cancelar</button>' : ''}
+                    <button type="submit" class="btn btn-primary" data-oe="guardar"><i class="fas fa-floppy-disk" aria-hidden="true"></i> Guardar orden de enfermería</button>
                 </footer>
-                ` : this.renderSoloLectura(indicaciones, o)}
-            </form>`;
+                ` : this.renderSoloLectura(indicaciones, o)}`;
     },
 
     renderSoloLectura(indicaciones, o) {
@@ -506,8 +552,8 @@ const OrdenesEnfermeriaModule = {
         return { tipo: 'cuidado', descripcion: '', dosis: '', via: '', frecuencia: '', horario: '', estado: 'pendiente', ...datos };
     },
 
-    renderFila(item, i) {
-        const id = `oeFila${i}`;
+    renderFila(item, i, prefijo = 'oe') {
+        const id = `${prefijo}Fila${i}`;
         const opciones = (lista, valor) => lista.map(op => `<option value="${op.valor}"${op.valor === valor ? ' selected' : ''}>${op.texto}</option>`).join('');
         return `
             <fieldset class="oe-fila" data-indice="${i}"${item.catalogo ? ` data-catalogo="${escapeHtml(JSON.stringify(item.catalogo))}"` : ''}>
@@ -541,8 +587,8 @@ const OrdenesEnfermeriaModule = {
     },
 
     // Lee el formulario tal como está en pantalla
-    leerFilas() {
-        return [...document.querySelectorAll('#oeFilas .oe-fila')].map(fila => {
+    leerFilas(raiz) {
+        return [...(this.parte(raiz, 'filas')?.querySelectorAll('.oe-fila') || [])].map(fila => {
             const item = {};
             fila.querySelectorAll('[data-campo]').forEach(campo => { item[campo.dataset.campo] = campo.value.trim(); });
             if (fila.dataset.catalogo) item.catalogo = JSON.parse(fila.dataset.catalogo);
@@ -550,30 +596,28 @@ const OrdenesEnfermeriaModule = {
         });
     },
 
-    redibujarFilas(filas) {
-        const contenedor = document.getElementById('oeFilas');
-        if (contenedor) contenedor.innerHTML = filas.map((item, i) => this.renderFila(item, i)).join('');
+    redibujarFilas(raiz, filas) {
+        const contenedor = this.parte(raiz, 'filas');
+        if (contenedor) contenedor.innerHTML = filas.map((item, i) => this.renderFila(item, i, raiz.dataset.prefijo)).join('');
     },
 
-    agregarFila(datos) {
-        const filas = this.leerFilas();
+    agregarFila(raiz, datos) {
+        const filas = this.leerFilas(raiz);
         filas.push(this.filaVacia(datos));
-        this.redibujarFilas(filas);
-        this.state.sinGuardar = true;
-        document.querySelector(`#oeFilas .oe-fila:last-child textarea`)?.focus();
+        this.redibujarFilas(raiz, filas);
+        this.parte(raiz, 'filas')?.querySelector('.oe-fila:last-child textarea')?.focus();
     },
 
-    quitarFila(indice) {
-        const filas = this.leerFilas();
+    quitarFila(raiz, indice) {
+        const filas = this.leerFilas(raiz);
         filas.splice(indice, 1);
-        this.redibujarFilas(filas.length ? filas : [this.filaVacia()]);
-        this.state.sinGuardar = true;
+        this.redibujarFilas(raiz, filas.length ? filas : [this.filaVacia()]);
     },
 
     // Copia los servicios que pidió el médico como indicaciones (sin duplicar)
-    agregarServiciosDelMedico() {
-        const servicios = this.state.seleccionada?.servicios || [];
-        const filas = this.leerFilas().filter(f => f.descripcion);
+    agregarServiciosDelMedico(raiz) {
+        const servicios = raiz._orden?.servicios || [];
+        const filas = this.leerFilas(raiz).filter(f => f.descripcion);
         const existentes = new Set(filas.map(f => f.descripcion.toLocaleLowerCase('es')));
         servicios
             .filter(s => !existentes.has(String(s.nombre).toLocaleLowerCase('es')))
@@ -581,18 +625,41 @@ const OrdenesEnfermeriaModule = {
                 tipo: /laborator/i.test(s.categoria || '') ? 'laboratorio' : 'procedimiento',
                 descripcion: s.nombre
             })));
-        this.redibujarFilas(filas.length ? filas : [this.filaVacia()]);
-        this.state.sinGuardar = true;
+        this.redibujarFilas(raiz, filas.length ? filas : [this.filaVacia()]);
     },
 
     // Tarjeta de una orden: lo que indicó el médico junto a su transcripción de enfermería.
     // La usan la ficha del paciente y la historia clínica.
-    htmlTarjetaOrden(o, puedeAbrir) {
+    // opciones (historia clínica): traducirAqui = botón para traducir en la misma tarjeta;
+    // editando = la tarjeta muestra el editor en lugar de la traducción guardada.
+    htmlTarjetaOrden(o, puedeAbrir, { traducirAqui = false, editando = false } = {}) {
         const s = this.situacion(o);
         const cerrada = o.historia_estado === 'cerrada';
         const indicaciones = o.indicaciones || [];
+        const prefijo = `hcoe${o.id}`;
+        const traduccion = editando
+            ? `<form class="oe-form oe-form-tarjeta" data-oe-editor data-prefijo="${prefijo}" data-orden="${o.id}" novalidate>
+                   ${this.htmlEditor(o, prefijo, { cancelar: true })}
+               </form>`
+            : `${o.orden_cambio ? '<p class="oe-aviso"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i> El médico modificó la orden después de esta traducción.</p>' : ''}
+               ${indicaciones.length
+                    ? `${this.renderSoloLectura(indicaciones, o)}
+                       <p class="ficha-orden-meta">Por ${escapeHtml(o.actualizado_por_nombre || o.creado_por_nombre || '—')} · ${escapeHtml(formatFechaHora(o.enfermeria_actualizada))}</p>`
+                    : `<p class="ficha-orden-pendiente">${cerrada ? 'No se transcribió antes de cerrar la historia.' : 'Pendiente de traducir por enfermería.'}</p>`}`;
+        const pie = editando ? '' : (traducirAqui && this.editable(o)
+            ? `<footer class="ficha-orden-pie">
+                <button type="button" class="btn btn-primary btn-small" data-hc2-traducir="${o.id}">
+                    <i class="fas fa-user-nurse" aria-hidden="true"></i> ${indicaciones.length ? 'Editar traducción' : 'Traducir aquí'}
+                </button>
+            </footer>`
+            : (puedeAbrir ? `
+            <footer class="ficha-orden-pie">
+                <button type="button" class="btn btn-secondary btn-small" data-ficha-orden="${o.id}">
+                    <i class="fas fa-up-right-from-square" aria-hidden="true"></i> ${cerrada || indicaciones.length ? 'Ver en Órdenes de enfermería' : 'Traducir en Órdenes de enfermería'}
+                </button>
+            </footer>` : ''));
         return `
-        <article class="ficha-orden">
+        <article class="ficha-orden${editando ? ' editando' : ''}" data-orden-tarjeta="${o.id}">
             <header class="ficha-orden-cabecera">
                 <div>
                     <strong>Orden #${o.id}</strong>
@@ -609,21 +676,12 @@ const OrdenesEnfermeriaModule = {
                     <p class="oe-texto">${escapeHtml(o.descripcion || '—')}</p>
                     ${o.notas ? `<p class="ficha-orden-notas"><strong>Notas:</strong> ${escapeHtml(o.notas)}</p>` : ''}
                 </section>
-                <section>
+                <section class="ficha-orden-enfermeria">
                     <h4><i class="fas fa-user-nurse" aria-hidden="true"></i> Traducción de enfermería</h4>
-                    ${o.orden_cambio ? '<p class="oe-aviso"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i> El médico modificó la orden después de esta traducción.</p>' : ''}
-                    ${indicaciones.length
-                        ? `${this.renderSoloLectura(indicaciones, o)}
-                           <p class="ficha-orden-meta">Por ${escapeHtml(o.actualizado_por_nombre || o.creado_por_nombre || '—')} · ${escapeHtml(formatFechaHora(o.enfermeria_actualizada))}</p>`
-                        : `<p class="ficha-orden-pendiente">${cerrada ? 'No se transcribió antes de cerrar la historia.' : 'Pendiente de traducir por enfermería.'}</p>`}
+                    ${traduccion}
                 </section>
             </div>
-            ${puedeAbrir ? `
-            <footer class="ficha-orden-pie">
-                <button type="button" class="btn btn-secondary btn-small" data-ficha-orden="${o.id}">
-                    <i class="fas fa-up-right-from-square" aria-hidden="true"></i> ${cerrada || indicaciones.length ? 'Ver en Órdenes de enfermería' : 'Traducir en Órdenes de enfermería'}
-                </button>
-            </footer>` : ''}
+            ${pie}
         </article>`;
     },
 
@@ -663,44 +721,44 @@ const OrdenesEnfermeriaModule = {
     },
 
     // ---------- Guardar / eliminar ----------
-    async guardar() {
-        const orden = this.state.seleccionada;
+    async guardar(raiz, ctx) {
+        const orden = raiz?._orden;
         if (!orden || !this.puedeEditar()) return;
 
-        const indicaciones = this.leerFilas().filter(f => f.descripcion || f.dosis || f.via || f.frecuencia || f.horario);
+        const filasDe = () => [...(this.parte(raiz, 'filas')?.querySelectorAll('.oe-fila') || [])];
+        const indicaciones = this.leerFilas(raiz).filter(f => f.descripcion || f.dosis || f.via || f.frecuencia || f.horario);
         const incompleta = indicaciones.findIndex(f => !f.descripcion);
         if (!indicaciones.length) {
             showNotification('Escriba al menos una indicación', 'warning');
-            document.querySelector('#oeFilas textarea')?.focus();
+            filasDe()[0]?.querySelector('textarea')?.focus();
             return;
         }
         if (incompleta >= 0) {
             showNotification(`Escriba qué indica la fila ${incompleta + 1}`, 'warning');
-            document.querySelectorAll('#oeFilas .oe-fila textarea')[incompleta]?.focus();
+            filasDe()[incompleta]?.querySelector('textarea')?.focus();
             return;
         }
         const sinCatalogo = indicaciones.findIndex(f => this.medicamentoSinCatalogo(f));
         if (sinCatalogo >= 0) {
             showNotification(`La fila ${sinCatalogo + 1} es un medicamento: elíjalo del catálogo de Medicinas con el buscador`, 'warning');
-            this.redibujarFilas(this.leerFilas());
-            document.getElementById('oeCatalogoBuscar')?.focus();
+            this.redibujarFilas(raiz, this.leerFilas(raiz));
+            this.parte(raiz, 'catalogo-buscar')?.focus();
             return;
         }
 
-        const boton = document.getElementById('oeGuardar');
+        const boton = this.parte(raiz, 'guardar');
         if (boton) boton.disabled = true;
         try {
             await this.api(`/${encodeURIComponent(orden.id)}`, {
                 method: 'PUT',
                 body: JSON.stringify({
                     indicaciones,
-                    observaciones: document.getElementById('oeObservaciones')?.value || ''
+                    observaciones: this.parte(raiz, 'observaciones')?.value || ''
                 })
             });
-            this.state.sinGuardar = false;
             showNotification('Orden de enfermería guardada', 'success');
+            await ctx.guardado(orden);
             this.avisarCambio(orden.paciente_id);
-            await this.cargar();
         } catch (error) {
             showNotification(`No se pudo guardar: ${error.message}`, 'error');
         } finally {
@@ -722,16 +780,16 @@ const OrdenesEnfermeriaModule = {
         await this.cargar();
     },
 
-    async eliminar() {
-        const orden = this.state.seleccionada;
+    async eliminar(raiz, ctx) {
+        const orden = raiz?._orden;
         if (!orden?.enfermeria_id) return;
-        if (!confirm(`¿Eliminar las indicaciones de enfermería de ${this.nombrePaciente(orden)}? La orden del médico no se borra.`)) return;
+        const paciente = this.nombrePaciente(orden);
+        if (!confirm(`¿Eliminar las indicaciones de enfermería${paciente ? ` de ${paciente}` : ''}? La orden del médico no se borra.`)) return;
         try {
             await this.api(`/${encodeURIComponent(orden.id)}`, { method: 'DELETE' });
-            this.state.sinGuardar = false;
             showNotification('Orden de enfermería eliminada', 'success');
+            await ctx.guardado(orden);
             this.avisarCambio(orden.paciente_id);
-            await this.cargar();
         } catch (error) {
             showNotification(`No se pudo eliminar: ${error.message}`, 'error');
         }

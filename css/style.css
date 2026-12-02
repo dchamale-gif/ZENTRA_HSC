@@ -12091,3 +12091,12 @@ body.chat-abierto {
 #pacientModal textarea { text-transform: uppercase; }
 #pacientModal input::placeholder,
 #pacientModal textarea::placeholder { text-transform: none; }
+
+/* Historia clínica: traducción de enfermería dentro de la tarjeta de la orden */
+.ficha-orden-enfermeria { container-type: inline-size; }
+.ficha-orden.editando { overflow: visible; border-color: var(--primary-color); }
+.ficha-orden.editando .ficha-orden-cabecera { border-radius: var(--radius, 12px) var(--radius, 12px) 0 0; }
+/* Al traducir, la orden del médico queda arriba y el editor debajo, a todo el ancho */
+.ficha-orden.editando .ficha-orden-cuerpo { grid-template-columns: minmax(0, 1fr); }
+.ficha-orden.editando .ficha-orden-cuerpo > section + section { border-left: 0; border-top: 1px solid var(--border-color); }
+.oe-form-tarjeta .oe-pie { margin-top: 12px; padding-top: 12px; }
