@@ -8,6 +8,10 @@ const ARTICLE_COLUMNS = `
   codigo_alternativo, descripcion2
 `;
 
+// Con la migración de existencia por concepto, cada artículo dice si maneja existencia (stock)
+const columnas = async () => `${ARTICLE_COLUMNS}${(await inventarioArticulos.columnaStock()) ? ', maneja_inventario' : ''}`;
+const aBooleano = (valor) => (valor === undefined || valor === null || valor === '' ? null : valor === true || valor === 'true');
+
 const getNextCodigo = async (databaseClient) => {
   const result = await databaseClient.query(
     `SELECT codigo
@@ -37,7 +41,7 @@ const getArticulos = async (req, res) => {
   try {
     const { categoria, familia, activo, search } = req.query;
     
-    let query = `SELECT ${ARTICLE_COLUMNS} FROM codigos_articulos WHERE 1=1`;
+    let query = `SELECT ${await columnas()} FROM codigos_articulos WHERE 1=1`;
     const params = [];
     let paramIndex = 1;
 
@@ -97,7 +101,7 @@ const getArticuloById = async (req, res) => {
     const { id } = req.params;
 
     const result = await pool.query(
-      `SELECT ${ARTICLE_COLUMNS} FROM codigos_articulos WHERE id = $1`,
+      `SELECT ${await columnas()} FROM codigos_articulos WHERE id = $1`,
       [id]
     );
 
@@ -153,6 +157,9 @@ const createArticulo = async (req, res) => {
       tipo,
       activo = true
     } = req.body;
+    // Por defecto un concepto nuevo maneja existencia
+    const manejaInventario = aBooleano(req.body.maneja_inventario) ?? true;
+    const conStock = await inventarioArticulos.columnaStock();
 
     // Validar campos requeridos
     if (!nombre_articulo) {
@@ -182,15 +189,16 @@ const createArticulo = async (req, res) => {
       subfamilia || null, precio_unitario ?? 0, precio_costo ?? 0, 0,
       unidad_medida || null, codigo_barras || null, codigo_alternativo || null,
       descripcion2 || null, tipo || 'producto', activo];
+    if (conStock) values.push(manejaInventario);
 
     const result = await client.query(
       `INSERT INTO codigos_articulos
        (${requiresManualId ? 'id, ' : ''}codigo, nombre_articulo, descripcion, categoria, familia, subfamilia,
         precio_unitario, precio_costo, cantidad_disponible, unidad_medida,
-        codigo_barras, codigo_alternativo, descripcion2, tipo, activo,
+        codigo_barras, codigo_alternativo, descripcion2, tipo, activo,${conStock ? ' maneja_inventario,' : ''}
         created_at, updated_at)
        VALUES (${requiresManualId ? '$1, ' : ''}${values.map((_, index) => `$${index + (requiresManualId ? 2 : 1)}`).join(', ')}, NOW(), NOW())
-       RETURNING ${ARTICLE_COLUMNS}`,
+       RETURNING ${await columnas()}`,
       requiresManualId ? [generatedId, ...values] : values
     );
     // La existencia inicial entra por el kárdex
@@ -198,7 +206,7 @@ const createArticulo = async (req, res) => {
     if (!Number.isInteger(inicial) || inicial < 0) {
       throw Object.assign(new Error('La cantidad disponible debe ser un entero de 0 o más'), { status: 400 });
     }
-    if (inicial > 0) {
+    if (inicial > 0 && manejaInventario) {
       result.rows[0].cantidad_disponible = await inventarioArticulos.mover(client, {
         articuloId: result.rows[0].id, cantidad: inicial, tipo: 'inicial',
         costoUnitario: precio_costo ?? null, motivo: 'Existencia inicial al registrar el artículo', req
@@ -247,6 +255,8 @@ const updateArticulo = async (req, res) => {
       tipo,
       activo
     } = req.body;
+    const manejaInventario = aBooleano(req.body.maneja_inventario);
+    const conStock = await inventarioArticulos.columnaStock();
 
     // Verificar que existe
     const existing = await pool.query(
@@ -260,6 +270,10 @@ const updateArticulo = async (req, res) => {
 
     client = await pool.connect();
     await client.query('BEGIN');
+    // Primero si maneja existencia: un concepto sin existencia no recibe ajustes de cantidad
+    if (conStock && manejaInventario !== null) {
+      await client.query('UPDATE codigos_articulos SET maneja_inventario = $1 WHERE id = $2', [manejaInventario, id]);
+    }
     // Un cambio de existencia desde el formulario queda en el kárdex como ajuste
     if (cantidad_disponible !== undefined && cantidad_disponible !== null && cantidad_disponible !== '') {
       await inventarioArticulos.fijar(client, id, cantidad_disponible, req, 'Cambio manual desde Códigos de artículos');
@@ -282,7 +296,7 @@ const updateArticulo = async (req, res) => {
            activo = COALESCE($14, activo),
            updated_at = NOW()
        WHERE id = $15
-      RETURNING ${ARTICLE_COLUMNS}`,
+      RETURNING ${await columnas()}`,
       [codigo, nombre_articulo, descripcion, categoria, familia, subfamilia,
        precio_unitario, precio_costo, unidad_medida,
        codigo_barras, codigo_alternativo, descripcion2, tipo, activo, id]
@@ -357,7 +371,7 @@ const actualizarCantidad = async (req, res) => {
         await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Artículo no encontrado' });
       }
-      result = await client.query(`SELECT ${ARTICLE_COLUMNS} FROM codigos_articulos WHERE id = $1`, [id]);
+      result = await client.query(`SELECT ${await columnas()} FROM codigos_articulos WHERE id = $1`, [id]);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
@@ -384,8 +398,9 @@ const actualizarCantidad = async (req, res) => {
 const getArticulosStockBajo = async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT ${ARTICLE_COLUMNS} FROM codigos_articulos
+      `SELECT ${await columnas()} FROM codigos_articulos
        WHERE activo = true AND cantidad_disponible < 10
+         ${(await inventarioArticulos.columnaStock()) ? 'AND maneja_inventario' : ''}
        ORDER BY cantidad_disponible ASC`
     );
 

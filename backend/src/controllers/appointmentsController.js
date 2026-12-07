@@ -14,6 +14,17 @@ const DOCTOR_JOINS = `
 `;
 const DOCTOR_NOMBRE = `COALESCE(NULLIF(TRIM(CONCAT_WS(' ', pm.nombre, pm.apellido_paterno, pm.apellido_materno)), ''), u.nombre)`;
 
+// ¿Ya corrió la migración de salida y cobro (npm run migrate:cita-cobro)? Se consulta hasta que esté.
+let cobroListo = false;
+const migracionCobro = async () => {
+    if (!cobroListo) {
+        const r = await db.query(`SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'historia_clinica' AND column_name = 'venta_id'`);
+        cobroListo = r.rows.length > 0;
+    }
+    return cobroListo;
+};
+
 const aEnteroOpcional = (valor) => {
     if (valor === undefined || valor === null || valor === '') return null;
     const numero = Number(valor);
@@ -41,15 +52,19 @@ class AppointmentsController {
             if (personal_medico_id) addCondition('hc.personal_medico_id = ?', personal_medico_id);
             if (estado) addCondition('LOWER(hc.estado) = LOWER(?)', estado);
 
+            // Salida y cobro de la consulta (si ya corrió su migración)
+            const cobro = await migracionCobro();
             const result = await db.query(`
                 SELECT hc.id, hc.paciente_id, hc.doctor_id, hc.personal_medico_id, hc.fecha, hc.hora,
                     hc.diagnostico, hc.tratamiento, hc.observaciones, hc.estado,
+                    ${cobro ? 'hc.fecha_salida, hc.venta_id, v.numero_venta, v.total AS venta_total,' : ''}
                     p.nombre AS paciente_nombre, p.apellido_paterno,
                     p.telefono, p.email, ${DOCTOR_NOMBRE} AS doctor_nombre,
                     em.nombre AS especialidad, pm.especialidad_id
                 FROM historia_clinica hc
                 JOIN pacientes p ON hc.paciente_id = p.id
                 ${DOCTOR_JOINS}
+                ${cobro ? 'LEFT JOIN ventas v ON v.id = hc.venta_id' : ''}
                 WHERE ${conditions.join(' AND ')}
                 ORDER BY hc.fecha ASC, hc.hora ASC
                 LIMIT 500
@@ -353,6 +368,30 @@ class AppointmentsController {
                 message: 'Error al actualizar cita',
                 error: error.message
             });
+        }
+    }
+
+    /**
+     * Dar salida al paciente: la cita queda atendida (y lista para cobrar)
+     */
+    async darSalida(req, res) {
+        try {
+            const cobro = await migracionCobro();
+            const result = await db.query(`
+                UPDATE historia_clinica
+                SET estado = 'atendida',
+                    ${cobro ? 'fecha_salida = COALESCE(fecha_salida, CURRENT_TIMESTAMP),' : ''}
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = $1 AND LOWER(estado) NOT IN ('cancelada', 'eliminada')
+                RETURNING id, estado${cobro ? ', fecha_salida, venta_id' : ''}
+            `, [req.params.id]);
+            if (result.rows.length === 0) {
+                return res.status(404).json({ success: false, message: 'La cita no existe o está cancelada' });
+            }
+            res.json({ success: true, message: 'Salida registrada', data: result.rows[0] });
+        } catch (error) {
+            console.error('Error en darSalida:', error);
+            res.status(500).json({ success: false, message: 'Error al dar salida', error: error.message });
         }
     }
 

@@ -60,6 +60,7 @@ const CodigosArticulosModule = {
         if (saveArticuloBtn) {
             saveArticuloBtn.addEventListener('click', () => this.saveArticulo());
         }
+        document.getElementById('articuloManejaInventario')?.addEventListener('change', () => this.alCambiarManejaInventario());
 
         const closeModal = document.querySelector('#articuloModal .close-btn');
         if (closeModal) {
@@ -80,6 +81,8 @@ const CodigosArticulosModule = {
             precioCompra: Number(articulo.precio_costo) || 0,
             precioVenta: Number(articulo.precio_unitario) || 0,
             cantidadDisponible: Number(articulo.cantidad_disponible) || 0,
+            // Sin el dato (antes de la migración) todo concepto maneja existencia
+            manejaInventario: articulo.maneja_inventario !== false,
             unidadMedida: articulo.unidad_medida || '',
             codigoAlternativo: articulo.codigo_alternativo || '',
             tipo: articulo.tipo || 'producto',
@@ -286,6 +289,7 @@ const CodigosArticulosModule = {
                             <th>Precio Compra</th>
                             <th>Precio Venta</th>
                             <th>Margen</th>
+                            <th>Existencia</th>
                             <th>Estado</th>
                             <th>Acciones</th>
                         </tr>
@@ -321,6 +325,9 @@ const CodigosArticulosModule = {
                 <td>${formatQ(articulo.precioCompra || 0)}</td>
                 <td>${formatQ(articulo.precioVenta || 0)}</td>
                 <td><span class="badge badge-info">${margen}${margen !== '-' ? '%' : ''}</span></td>
+                <td>${articulo.manejaInventario
+                    ? `${Number(articulo.cantidadDisponible) || 0} ${escapeHtml(articulo.unidadMedida || '')}`
+                    : '<span class="badge badge-secondary" title="Se cobra o compra sin existencia">Sin stock</span>'}</td>
                 <td>${estadoBadge}</td>
                 <td class="actions">
                     <button class="btn-icon btn-view" title="Ver Detalles" onclick="CodigosArticulosModule.viewArticuloDetails('${articulo.id}')">
@@ -523,17 +530,29 @@ const CodigosArticulosModule = {
             document.getElementById('articuloTipo').value = articulo.tipo;
             document.getElementById('articuloEstado').value = articulo.estado;
             document.getElementById('articuloDescripcion').value = articulo.descripcion || '';
+            document.getElementById('articuloManejaInventario').checked = articulo.manejaInventario !== false;
         } else {
+            document.getElementById('articuloManejaInventario').checked = true;
             this.renderFamiliasForModal();
             document.getElementById('codigoVenta').value = 'Cargando...';
         }
 
+        this.alCambiarManejaInventario();
         modal.style.display = 'flex';
         document.body.style.overflow = 'hidden';
 
         if (!articulo) {
             await this.loadNextCodigo();
         }
+    },
+
+    // Sin manejo de existencia no hay cantidad que llevar
+    alCambiarManejaInventario() {
+        const maneja = document.getElementById('articuloManejaInventario')?.checked !== false;
+        const cantidad = document.getElementById('articuloCantidad');
+        if (!cantidad) return;
+        cantidad.disabled = !maneja;
+        cantidad.title = maneja ? '' : 'Este concepto no maneja existencia';
     },
 
     async loadNextCodigo() {
@@ -612,6 +631,7 @@ const CodigosArticulosModule = {
         const estado = document.getElementById('articuloEstado')?.value;
         const descripcion = document.getElementById('articuloDescripcion').value.trim();
         const cantidad = parseInt(document.getElementById('articuloCantidad')?.value) || 0;
+        const manejaInventario = document.getElementById('articuloManejaInventario')?.checked !== false;
         const subfamilia = document.getElementById('articuloSubfamilia')?.value.trim();
         const unidadMedida = document.getElementById('articuloUnidadMedida')?.value.trim();
         const tipo = document.getElementById('articuloTipo')?.value.trim();
@@ -638,7 +658,9 @@ const CodigosArticulosModule = {
                 subfamilia: subfamilia || null,
                 precio_unitario: precioVenta,
                 precio_costo: precioCompra,
-                cantidad_disponible: cantidad,
+                // Un concepto sin existencia no manda cantidad (no se registra ningún ajuste)
+                cantidad_disponible: manejaInventario ? cantidad : undefined,
+                maneja_inventario: manejaInventario,
                 unidad_medida: unidadMedida || null,
                 codigo_barras: codigoCompra || null,
                 codigo_alternativo: this.state.selectedArticulo?.codigoAlternativo || null,

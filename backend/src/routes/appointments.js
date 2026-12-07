@@ -37,6 +37,11 @@ router.put('/:id', (req, res) => {
     appointmentsController.updateAppointment(req, res);
 });
 
+// Dar salida al paciente (la cita queda atendida y lista para cobrar)
+router.post('/:id/salida', (req, res) => {
+    appointmentsController.darSalida(req, res);
+});
+
 // Eliminar cita
 router.delete('/:id', (req, res) => {
     appointmentsController.deleteAppointment(req, res);

@@ -298,7 +298,8 @@ const AgendaAvanzadaModule = {
             pendiente: 'Pendiente',
             confirmada: 'Confirmada',
             activo: 'Confirmada',
-            cancelada: 'Cancelada'
+            cancelada: 'Cancelada',
+            atendida: 'Atendida'
         };
         const status = statuses[rawStatus] || 'Pendiente';
 
@@ -322,7 +323,12 @@ const AgendaAvanzadaModule = {
             condiciones: cita.diagnostico || local.condiciones || '',
             notas: cita.observaciones || local.notas || '',
             estado: status,
-            confirmada: status === 'Confirmada'
+            confirmada: status === 'Confirmada',
+            // Salida y cobro de la consulta
+            fechaSalida: cita.fecha_salida || null,
+            ventaId: cita.venta_id || null,
+            ventaNumero: cita.numero_venta || null,
+            ventaTotal: cita.venta_total != null ? Number(cita.venta_total) : null
         };
     },
 
@@ -772,11 +778,13 @@ const AgendaAvanzadaModule = {
                                 </p>
                                 ${apt.condiciones ? `<p class="conditions"><i class="fas fa-heart"></i> ${apt.condiciones}</p>` : ''}
                                 <span class="badge badge-${apt.estado.toLowerCase()}">${apt.estado}</span>
+                                ${this.htmlCobro(apt)}
                             </div>
                             <div class="appointment-actions">
-                                <button class="btn-icon" onclick="confirmAppointmentAction('${apt.id}')" title="Confirmar">
+                                ${this.htmlAccionesSalida(apt)}
+                                ${apt.estado === 'Atendida' ? '' : `<button class="btn-icon" onclick="confirmAppointmentAction('${apt.id}')" title="Confirmar">
                                     <i class="fas fa-check"></i>
-                                </button>
+                                </button>`}
                                 <button class="btn-icon" onclick="editAppointmentAction('${apt.id}')" title="Editar">
                                     <i class="fas fa-edit"></i>
                                 </button>
@@ -788,6 +796,114 @@ const AgendaAvanzadaModule = {
                     `;
                 }).join('')}
         `;
+    },
+
+    // ---------- Salida y cobro de la consulta ----------
+    htmlCobro(apt) {
+        if (apt.ventaId) {
+            return `<span class="cita-cobro cita-cobrada" title="Venta ${this.escapeHTML(apt.ventaNumero || '')}"><i class="fas fa-circle-check" aria-hidden="true"></i> Cobrada${apt.ventaNumero ? ` · ${this.escapeHTML(apt.ventaNumero)}` : ''}${apt.ventaTotal != null ? ` · ${formatQ(apt.ventaTotal)}` : ''}</span>`;
+        }
+        if (apt.estado === 'Atendida') return '<span class="cita-cobro cita-por-cobrar"><i class="fas fa-clock" aria-hidden="true"></i> Por cobrar</span>';
+        return '';
+    },
+
+    htmlAccionesSalida(apt) {
+        if (apt.estado === 'Cancelada' || apt.ventaId) return '';
+        if (apt.estado === 'Atendida') {
+            return this.puedeCobrar()
+                ? `<button class="btn btn-primary btn-small" type="button" onclick="AgendaAvanzadaModule.cobrarCita('${this.escapeHTML(apt.id)}')"><i class="fas fa-cash-register" aria-hidden="true"></i> Cobrar</button>`
+                : '';
+        }
+        return `<button class="btn btn-secondary btn-small" type="button" onclick="AgendaAvanzadaModule.darSalida('${this.escapeHTML(apt.id)}')" title="El paciente terminó su consulta"><i class="fas fa-door-open" aria-hidden="true"></i> Dar salida</button>`;
+    },
+
+    puedeCobrar() {
+        return typeof VentasModule !== 'undefined' && (typeof Permisos === 'undefined' || Permisos.puede('ventas', 'edit'));
+    },
+
+    async apiAgenda(ruta, opciones = {}) {
+        const host = (authManager?.apiBaseUrl || '').replace(/\/$/, '');
+        const respuesta = await fetch(`${host}/api/appointments${ruta}`, {
+            ...opciones,
+            headers: { Authorization: `Bearer ${authManager.getToken()}`, 'Content-Type': 'application/json' }
+        });
+        const datos = await respuesta.json().catch(() => ({}));
+        if (!respuesta.ok || datos.success === false) throw new Error(datos.message || datos.error || `Error ${respuesta.status}`);
+        return datos;
+    },
+
+    refrescarDia() {
+        this.saveCitasToStorage();
+        this.renderCalendar();
+        if (this.state.selectedDate) this.displayAppointmentsForDate(this.state.selectedDate);
+        this.renderResultadosBusqueda();
+    },
+
+    // El paciente terminó: la cita queda atendida y se abre el cobro
+    async darSalida(citaId) {
+        const cita = this.state.citas.find(c => String(c.id) === String(citaId));
+        if (!cita) return;
+        if (!confirm(`¿Dar salida a ${cita.paciente}? La cita quedará como atendida.`)) return;
+        try {
+            const { data } = await this.apiAgenda(`/${encodeURIComponent(cita.id)}/salida`, { method: 'POST' });
+            cita.estado = 'Atendida';
+            cita.fechaSalida = data?.fecha_salida || new Date().toISOString();
+            this.refrescarDia();
+        } catch (error) {
+            AlertasModule.mostrarError(`No se pudo dar salida: ${error.message}`);
+            return;
+        }
+        if (this.puedeCobrar()) this.cobrarCita(cita.id);
+        else AlertasModule.mostrarExito(`Salida registrada. El cobro de la consulta queda pendiente en la agenda.`);
+    },
+
+    // Consulta del catálogo de servicios que corresponde a la especialidad del doctor (se puede cambiar al cobrar)
+    consultaSugerida(cita) {
+        const normalizar = t => this.normalizarTexto(t).toUpperCase();
+        const servicios = (VentasModule.state.articulos || [])
+            .filter(a => normalizar(a.seccion) === 'SERVICIOS' && normalizar(a.nombre).includes('CONSULTA') && a.precio > 0);
+        const especialidad = normalizar(cita.especialidad);
+        const clave = especialidad.includes('PSIQUIATR') ? 'PSIQUIATR' : (especialidad.includes('PSICOLOG') ? 'PSICOLOG' : '');
+        const deLaEspecialidad = clave ? servicios.filter(s => normalizar(s.nombre).includes(clave)) : [];
+        if (!deLaEspecialidad.length) return null;
+        // La de seguimiento o individual antes que familiar, pareja o emergencia
+        const orden = s => (/SEGUIMIENTO|INDIVIDUAL/.test(normalizar(s.nombre)) ? 0 : (/EMERGENCIA/.test(normalizar(s.nombre)) ? 2 : 1));
+        return deLaEspecialidad.sort((a, b) => orden(a) - orden(b))[0];
+    },
+
+    async cobrarCita(citaId) {
+        const cita = this.state.citas.find(c => String(c.id) === String(citaId));
+        if (!cita || cita.ventaId) return;
+        if (!this.puedeCobrar()) {
+            AlertasModule.mostrarError('No tiene permiso para cobrar (Ventas).');
+            return;
+        }
+        try {
+            await VentasModule.abrirCobroCita({
+                citaId: cita.id,
+                pacienteId: cita.pacienteId,
+                pacienteNombre: cita.paciente,
+                items: [],
+                observaciones: `Consulta del ${formatFecha(cita.fecha)} ${cita.hora} · ${cita.doctorNombre || cita.especialidad || ''}`.trim(),
+                alGuardar: (venta) => {
+                    cita.estado = 'Atendida';
+                    cita.ventaId = venta?.id || 'cobrada';
+                    cita.ventaNumero = venta?.numero_venta || '';
+                    cita.ventaTotal = venta?.total != null ? Number(venta.total) : null;
+                    this.refrescarDia();
+                }
+            });
+            const consulta = this.consultaSugerida(cita);
+            if (consulta) {
+                VentasModule.state.items = [{
+                    tipo: 'articulo', concepto_id: consulta.id, presentacion_id: '', cantidad: 1,
+                    precio_unitario: consulta.precio, filtros: { seccion: '', familia: '', subfamilia: '' }
+                }];
+                VentasModule.renderItems();
+            }
+        } catch (error) {
+            AlertasModule.mostrarError(`No se pudo abrir el cobro: ${error.message}`);
+        }
     },
 
     // Navegar meses
@@ -1296,7 +1412,8 @@ const AgendaAvanzadaModule = {
         const statuses = {
             Pendiente: 'pendiente',
             Confirmada: 'confirmada',
-            Cancelada: 'cancelada'
+            Cancelada: 'cancelada',
+            Atendida: 'atendida'
         };
         return {
             paciente_id: appointment.pacienteId,

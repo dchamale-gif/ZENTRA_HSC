@@ -206,6 +206,25 @@ const getReceptores = async (req, res) => {
   }
 };
 
+const ligarCita = async (client, citaId, ventaId, pacienteId) => {
+  const columna = await client.query(`SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'historia_clinica' AND column_name = 'venta_id'`);
+  if (!columna.rows.length) return; // sin la migración de cobro (npm run migrate:cita-cobro) la venta queda suelta
+  const r = await client.query(
+    `UPDATE historia_clinica
+     SET venta_id = $1, estado = 'atendida', fecha_salida = COALESCE(fecha_salida, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP
+     WHERE id = $2 AND venta_id IS NULL AND LOWER(estado) NOT IN ('cancelada', 'eliminada')
+       AND ($3::text IS NULL OR paciente_id::text = $3::text)
+     RETURNING id`,
+    [ventaId, String(citaId), pacienteId == null || pacienteId === '' ? null : String(pacienteId)]
+  );
+  if (!r.rows.length) {
+    const error = new Error('Esta cita ya fue cobrada, está cancelada o es de otro paciente');
+    error.status = 409;
+    throw error;
+  }
+};
+
 const createVenta = async (req, res) => {
   let client;
   try {
@@ -231,6 +250,8 @@ const createVenta = async (req, res) => {
         fecha, subtotal, metodo_pago, observaciones || null]
     );
     await insertItems(client, ventaId, items);
+    // Cobro de una consulta de la Agenda: la cita queda atendida y ligada a esta venta (una sola vez)
+    if (req.body.cita_id) await ligarCita(client, req.body.cita_id, ventaId, paciente_id);
     await client.query('COMMIT');
     res.status(201).json({ success: true, message: 'Venta creada exitosamente', venta: result.rows[0] });
   } catch (error) {

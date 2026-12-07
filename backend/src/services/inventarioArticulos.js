@@ -20,6 +20,17 @@ const disponible = async () => {
   return valor;
 };
 
+// ¿Ya existe codigos_articulos.maneja_inventario (npm run migrate:articulos-stock)? Se revisa hasta que esté.
+let columnaLista = false;
+const columnaStock = async (db = pool) => {
+  if (!columnaLista) {
+    const { rows } = await db.query(`SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'codigos_articulos' AND column_name = 'maneja_inventario'`);
+    columnaLista = rows.length > 0;
+  }
+  return columnaLista;
+};
+
 /**
  * datos: { articuloId, cantidad (+ entra, - sale), tipo, costoUnitario, referencia, motivo, req, mensajeFaltante }
  * Devuelve la existencia resultante. Lanza 409 si la salida deja la existencia en negativo.
@@ -29,13 +40,17 @@ const mover = async (db, datos) => {
   if (!Number.isInteger(cantidad) || cantidad === 0) throw errorConEstado('Cantidad de inventario no válida');
   if (!TIPOS.includes(datos.tipo)) throw errorConEstado('Tipo de movimiento no válido');
 
+  const conColumna = await columnaStock(db);
   const actual = await db.query(
-    'SELECT nombre_articulo AS nombre, cantidad_disponible FROM codigos_articulos WHERE id = $1 FOR UPDATE',
+    `SELECT nombre_articulo AS nombre, cantidad_disponible${conColumna ? ', maneja_inventario' : ''}
+     FROM codigos_articulos WHERE id = $1 FOR UPDATE`,
     [datos.articuloId]
   );
   if (!actual.rowCount) throw errorConEstado(`El artículo ${datos.articuloId} no existe`);
   const { nombre } = actual.rows[0];
   const existencia = Number(actual.rows[0].cantidad_disponible) || 0;
+  // Concepto sin manejo de existencia (consultas, informes, servicios…): se cobra o compra sin moverla
+  if (actual.rows[0].maneja_inventario === false) return existencia;
   const resultante = existencia + cantidad;
   if (resultante < 0) {
     throw errorConEstado(
@@ -76,4 +91,4 @@ const fijar = async (db, articuloId, nueva, req, motivo) => {
   return mover(db, { articuloId, cantidad: diferencia, tipo: 'ajuste', motivo, req });
 };
 
-module.exports = { disponible, mover, fijar, TIPOS };
+module.exports = { disponible, mover, fijar, columnaStock, TIPOS };

@@ -11,6 +11,7 @@ const VentasModule = {
         items: [],
         receptorId: '',
         receptorTipo: '',
+        cobroCita: null, // { citaId, alGuardar(venta) } cuando se cobra una consulta desde la Agenda
         initialized: false
     },
 
@@ -76,6 +77,7 @@ const VentasModule = {
                 codigosExactos: [articulo.codigo, articulo.codigo_barras, articulo.codigo_alternativo].filter(Boolean).map(String),
                 precio: Number(articulo.precio_unitario ?? 0),
                 stock: Number(articulo.cantidad_disponible ?? 0),
+                manejaInventario: articulo.maneja_inventario !== false,
                 seccion: articulo.categoria || articulo.seccion || '',
                 familia: articulo.familia || '',
                 subfamilia: articulo.subfamilia || ''
@@ -150,6 +152,30 @@ const VentasModule = {
         document.getElementById('saleModal').style.display = 'none';
         document.body.style.overflow = 'auto';
         this.state.items = [];
+        this.state.cobroCita = null;
+        const titulo = document.querySelector('#saleModal .modal-header h2');
+        if (titulo) titulo.innerHTML = '<i class="fas fa-cash-register"></i> Nueva Venta';
+    },
+
+    // Cobro de una consulta desde la Agenda: la venta nace con el paciente y la consulta, se pueden
+    // agregar más servicios, y al guardarse queda ligada a la cita (el servidor impide cobrarla dos veces)
+    async abrirCobroCita({ citaId, pacienteId, pacienteNombre, items = [], observaciones = '', alGuardar }) {
+        if (!this.state.initialized) {
+            document.getElementById('addSaleBtn')?.addEventListener('click', () => this.openSaleModal());
+            document.getElementById('saveSaleBtn')?.addEventListener('click', () => this.saveSale());
+            this.state.initialized = true;
+        }
+        if (!this.state.articulos.length && !this.state.medicinas.length) await this.loadData();
+        this.openSaleModal({
+            fecha: new Date(),
+            paciente_id: pacienteId,
+            receptor_nombre: pacienteNombre,
+            observaciones,
+            items: items.length ? items : []
+        });
+        this.state.cobroCita = { citaId, alGuardar };
+        const titulo = document.querySelector('#saleModal .modal-header h2');
+        if (titulo) titulo.innerHTML = `<i class="fas fa-cash-register"></i> Cobro de consulta · ${this.escapeHtml(pacienteNombre || '')}`;
     },
 
     searchRecipient(term) {
@@ -308,7 +334,7 @@ const VentasModule = {
             <button class="concept-search-result" type="button" data-id="${this.escapeHtml(concepto.id)}"
                 onclick="VentasModule.selectConcept(${index}, this.dataset.id)">
                 <strong>${this.escapeHtml(concepto.nombre)}</strong>
-                <small>${this.escapeHtml(concepto.codigo || 'Sin código')} · Existencia: ${this.escapeHtml(item.tipo === 'medicina' ? InventarioMedicinas.existencia(concepto) : concepto.stock)}</small>
+                <small>${this.escapeHtml(concepto.codigo || 'Sin código')} · ${item.tipo !== 'medicina' && concepto.manejaInventario === false ? 'Sin control de existencia' : `Existencia: ${this.escapeHtml(item.tipo === 'medicina' ? InventarioMedicinas.existencia(concepto) : concepto.stock)}`}</small>
             </button>`).join('') : '<div class="concept-search-empty">Sin coincidencias</div>';
         results.hidden = false;
     },
@@ -407,6 +433,8 @@ const VentasModule = {
             }))
         };
         if (this.state.receptorId) payload[`${this.state.receptorTipo}_id`] = this.state.receptorId;
+        const cobro = !id ? this.state.cobroCita : null;
+        if (cobro) payload.cita_id = cobro.citaId;
         if (!payload.fecha || payload.items.some(item => !item.concepto_id || !Number.isInteger(item.cantidad) || item.cantidad <= 0 || item.precio_unitario < 0)) {
             this.notify('Completa la fecha y todos los conceptos de la venta.', 'warning');
             return;
@@ -415,13 +443,18 @@ const VentasModule = {
         const button = document.getElementById('saveSaleBtn');
         button.disabled = true;
         try {
-            await this.apiRequest(id ? `/api/ventas/${id}` : '/api/ventas', {
+            const respuesta = await this.apiRequest(id ? `/api/ventas/${id}` : '/api/ventas', {
                 method: id ? 'PUT' : 'POST',
                 body: JSON.stringify(payload)
             });
             this.closeSaleModal();
             await this.loadData();
-            this.notify(id ? 'Venta actualizada e inventario recalculado.' : 'Venta registrada y existencias actualizadas.', 'success');
+            if (cobro) {
+                this.notify(`Consulta cobrada · venta ${respuesta?.venta?.numero_venta || ''}`.trim(), 'success');
+                cobro.alGuardar?.(respuesta?.venta || null);
+            } else {
+                this.notify(id ? 'Venta actualizada e inventario recalculado.' : 'Venta registrada y existencias actualizadas.', 'success');
+            }
         } catch (error) {
             this.notify(error.message, 'error');
         } finally {
@@ -455,8 +488,12 @@ const VentasModule = {
     },
 
     dateValue(value) {
-        const date = value instanceof Date ? value : new Date(value);
-        return date.toISOString().slice(0, 10);
+        // Una fecha del navegador (hoy) va en hora local: en UTC, después de las 18:00 en Guatemala salía mañana
+        if (value instanceof Date) {
+            const dos = n => String(n).padStart(2, '0');
+            return `${value.getFullYear()}-${dos(value.getMonth() + 1)}-${dos(value.getDate())}`;
+        }
+        return new Date(value).toISOString().slice(0, 10);
     },
 
     normalizeSearch(value = '') {
