@@ -949,11 +949,26 @@ const AgendaAvanzadaModule = {
             ${proxima ? `<br>Ya tiene cita el ${formatFecha(proxima.fecha)} a las ${this.escapeHTML(proxima.hora)}` : ''}</span>`;
     },
 
-    // Registrar un paciente nuevo en el módulo Pacientes (la cita necesita un paciente real)
+    // Registro rápido sin salir de la cita: busca primero por nombre y deja al paciente elegido
     createPatientQuick() {
-        document.getElementById('appointmentModal').style.display = 'none';
-        navigateToPage('pacientes');
-        setTimeout(() => document.getElementById('addPacientBtn')?.click(), 150);
+        const usar = (p) => {
+            const nombre = [p.nombre, p.apellidoPaterno || p.apellido_paterno, p.apellidoMaterno || p.apellido_materno]
+                .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+            this.selectPatient(p.id, nombre, p.email || '', p.telefono || '');
+            this.renderPacienteSeleccionado(p);
+        };
+        if (typeof PacienteRapido === 'undefined') {
+            document.getElementById('appointmentModal').style.display = 'none';
+            navigateToPage('pacientes');
+            setTimeout(() => document.getElementById('addPacientBtn')?.click(), 150);
+            return;
+        }
+        document.getElementById('patientSuggestions').style.display = 'none';
+        PacienteRapido.abrir({
+            texto: document.getElementById('patientSearch')?.value || '',
+            alCrear: usar,
+            alElegir: usar
+        });
     },
 
     // Guardar cita CON VALIDACIONES MEJORADAS

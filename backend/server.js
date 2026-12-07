@@ -30,6 +30,7 @@ const signosVitalesRoutes = require('./src/routes/signosVitalesRoutes');
 const alertasRoutes = require('./src/routes/alertasRoutes');
 const datosFamiliaRoutes = require('./src/routes/datosFamiliaRoutes');
 const responsablesRoutes = require('./src/routes/responsablesRoutes');
+const configuracionRoutes = require('./src/routes/configuracionRoutes');
 const documentosPacienteRoutes = require('./src/routes/documentosPacienteRoutes');
 const personalMedicoRoutes = require('./src/routes/personalMedicoRoutes');
 const personalGeneralRoutes = require('./src/routes/personalGeneralRoutes');
@@ -200,6 +201,9 @@ app.use('/api/datos-familia', authMiddleware, requireModule(PERMISOS.datosPacien
 
 // Responsables del Paciente
 app.use('/api/responsables', authMiddleware, requireModule(PERMISOS.datosPaciente), responsablesRoutes);
+
+// Configuración compartida (la lee cualquier usuario con sesión; guardar exige permiso de usuarios)
+app.use('/api/configuracion', authMiddleware, configuracionRoutes);
 
 // Documentos y Fotografías del Paciente
 app.use('/api/documentos-paciente', authMiddleware, requireModule(PERMISOS.datosPaciente), documentosPacienteRoutes);

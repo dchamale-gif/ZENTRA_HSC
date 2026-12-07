@@ -55,6 +55,8 @@ const DataNormalizer = {
             // Datos de consulta
             fechaPrimerConsulta: formatDateForInput(paciente.fecha_primer_consulta),
             esReingreso: paciente.es_reingreso === true,
+            // Código interno del hospital (en la base: codigo_alternativo)
+            codigoInterno: paciente.codigo_alternativo || '',
             fechaReingreso: formatDateForInput(paciente.fecha_reingreso),
             motivoConsulta: paciente.motivo_consulta || '',
             referencia: paciente.referencia || '',
@@ -136,6 +138,7 @@ const DataNormalizer = {
             tiene_hijos: paciente.tieneHijos === 'si' ? true : (paciente.tieneHijos === 'no' ? false : null),
             fecha_primer_consulta: paciente.fechaPrimerConsulta,
             es_reingreso: paciente.esReingreso,
+            codigo_alternativo: paciente.codigoInterno,
             fecha_reingreso: paciente.fechaReingreso,
             motivo_consulta: paciente.motivoConsulta,
             referencia: paciente.referencia,

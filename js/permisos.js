@@ -177,7 +177,10 @@ const Permisos = {
                 showNotification('No tiene permiso para acceder a este módulo', 'warning');
                 return;
             }
-            if (pageId === 'settings') UsuariosAdmin.cargar();
+            if (pageId === 'settings') {
+                UsuariosAdmin.cargar();
+                if (typeof PacienteRapido !== 'undefined') PacienteRapido.montarConfiguracion();
+            }
             return original(pageId, ...args);
         };
         protegida.__protegida = true;

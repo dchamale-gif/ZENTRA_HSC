@@ -462,7 +462,7 @@ const HistoriaPanelModule = {
             if (tipo && p.tipoServicio !== tipo) return false;
             if (this.state.filtroServidor && !this.state.resumen[String(p.id)]) return false;
             if (!palabras.length) return true;
-            const texto = normalizar([p.nombre, p.apellidoPaterno, p.apellidoMaterno, p.dpi, p.telefono].join(' '));
+            const texto = normalizar([p.codigoInterno, p.nombre, p.apellidoPaterno, p.apellidoMaterno, p.dpi, p.telefono].join(' '));
             return palabras.every(palabra => texto.includes(palabra));
         }).sort((a, b) => {
             // Primero los de consulta más reciente
@@ -490,10 +490,11 @@ const HistoriaPanelModule = {
             const r = this.state.resumen[String(p.id)];
             const activo = String(p.id) === String(this.state.pacienteId);
             const detalle = [p.dpi ? `DPI ${p.dpi}` : '', this.edad(p)].filter(Boolean).join(' · ');
+            const codigo = p.codigoInterno ? `<span class="hc2-codigo" title="Código interno">${this.e(p.codigoInterno)}</span>` : '';
             return `
                 <button type="button" class="hc2-paciente${activo ? ' activo' : ''}" data-hc2-paciente="${this.e(p.id)}" aria-pressed="${activo}">
                     <span class="hc2-paciente-fila">
-                        <strong>${this.e(this.nombre(p))}</strong>
+                        <strong>${codigo}${this.e(this.nombre(p))}</strong>
                         ${this.tipoServicio(p) ? `<span class="hc2-tipo hc2-tipo-${this.e(p.tipoServicio)}">${this.tipoServicio(p)}</span>` : ''}
                     </span>
                     ${detalle ? `<small>${this.e(detalle)}</small>` : ''}
@@ -575,6 +576,7 @@ const HistoriaPanelModule = {
         if (!contenedor || !p) return;
         const alergias = this.state.antecedentes?.alergicos?.trim();
         const campos = [
+            ['Código interno', p.codigoInterno],
             ['DPI', p.dpi || p.pasaporte],
             ['Edad', this.edad(p)],
             ['Fecha de nacimiento', p.fechaNacimiento ? this.fecha(p.fechaNacimiento) : ''],

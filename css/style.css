@@ -12100,3 +12100,37 @@ body.chat-abierto {
 .ficha-orden.editando .ficha-orden-cuerpo { grid-template-columns: minmax(0, 1fr); }
 .ficha-orden.editando .ficha-orden-cuerpo > section + section { border-left: 0; border-top: 1px solid var(--border-color); }
 .oe-form-tarjeta .oe-pie { margin-top: 12px; padding-top: 12px; }
+
+/* Código interno del paciente en el listado de Historia Clínica */
+.hc2-codigo {
+    display: inline-block;
+    margin-right: 6px;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--primary-soft, #eaf1fe);
+    color: var(--primary-color);
+    font-size: 12px;
+    font-weight: 700;
+    vertical-align: 1px;
+}
+.form-help { display: block; margin-top: 4px; color: var(--text-gray); font-size: 12px; }
+
+/* Registro rápido de paciente (Agenda) */
+.modal-overlay.pr-overlay { z-index: 10001; }
+.modal-overlay .modal-dialog.pr-dialogo { width: min(640px, calc(100vw - 32px)); max-width: 640px; }
+.pr-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.pr-campos .pr-ancho { grid-column: 1 / -1; }
+@media (max-width: 560px) { .pr-campos { grid-template-columns: minmax(0, 1fr); } }
+.pr-coincidencias:empty { display: none; }
+.pr-coincidencias { margin: 4px 0 14px; padding: 10px 12px; border-radius: var(--radius-sm, 8px); background: var(--bg-light); }
+.pr-coincidencias-titulo { margin: 0 0 8px; color: var(--warning-color, #a15c07); font-size: 14px; font-weight: 600; }
+.pr-coincidencias ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.pr-coincidencias li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-white); }
+.pr-coincidencias li span { display: grid; min-width: 0; }
+.pr-coincidencias li small { color: var(--text-gray); font-size: 12.5px; }
+.pr-sin-coincidencias { margin: 0; color: var(--success-color, #1e7e44); font-size: 14px; }
+.pr-error { margin: 8px 0 0; color: var(--danger-color); font-size: 14px; }
+.pr-pie { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.pr-tabla .pr-centro { text-align: center; width: 110px; }
+.pr-tabla input[type="checkbox"] { width: 18px; height: 18px; }
+.pr-form > .form-hint { margin: 0 0 12px; }

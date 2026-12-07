@@ -498,6 +498,8 @@ const PacientesModule = {
                 apellidoPaterno: document.getElementById('pacientApellidoPaterno').value.trim(),
                 apellidoMaterno: document.getElementById('pacientApellidoMaterno').value.trim() || null,
                 dpi: document.getElementById('pacientDPI').value.trim() || null,
+                // Sin el campo en pantalla (undefined) el servidor no toca el código guardado
+                codigoInterno: document.getElementById('pacientCodigoInterno')?.value.trim().toUpperCase(),
                 edad: document.getElementById('pacientEdad').value ? parseInt(document.getElementById('pacientEdad').value) : null,
                 genero: document.getElementById('pacientGenero').value || null,
                 fechaNacimiento: document.getElementById('pacientFechaNacimiento').value || null,
@@ -986,6 +988,7 @@ const PacientesModule = {
             fillField('pacientApellidoPaterno', pacient.apellidoPaterno);
             fillField('pacientApellidoMaterno', pacient.apellidoMaterno);
             fillField('pacientDPI', pacient.dpi);
+            fillField('pacientCodigoInterno', pacient.codigoInterno);
             fillField('pacientEdad', pacient.edad);
             fillField('pacientFechaNacimiento', pacient.fechaNacimiento);
             fillField('pacientNacionalidad', pacient.nacionalidad);
@@ -1740,6 +1743,7 @@ const PacientesModule = {
                     p.apellidoPaterno || '',
                     p.apellidoMaterno || '',
                     p.dpi || '',
+                    p.codigoInterno || '',
                     p.email || '',
                     p.telefono || ''
                 ].join(' ').toLowerCase();
@@ -1807,7 +1811,8 @@ const PacientesModule = {
                 <table class="data-table">
                     <thead>
                         <tr>
-                            <th>Cédula</th>
+                            <th>Código</th>
+                            <th>DPI</th>
                             <th>Nombre Completo</th>
                             <th>Teléfono</th>
                             <th>Email</th>
@@ -1838,7 +1843,8 @@ const PacientesModule = {
 
         return `
             <tr data-pacient-id="${pacient.id}" class="pac-fila" tabindex="0" title="Clic para ver opciones del paciente" aria-haspopup="menu">
-                <td><strong>${pacient.dpi || pacient.pasaporte || 'N/A'}</strong></td>
+                <td>${pacient.codigoInterno ? `<strong>${escapeHtml(pacient.codigoInterno)}</strong>` : '<span style="color: var(--text-gray);">—</span>'}</td>
+                <td>${pacient.dpi || pacient.pasaporte || 'N/A'}</td>
                 <td>${fullName}</td>
                 <td>${pacient.telefono || 'N/A'}</td>
                 <td>${pacient.email || 'N/A'}</td>
@@ -1967,6 +1973,7 @@ const PacientesModule = {
                     </div>
                     <div>
                         <h3 style="margin: 0 0 10px 0;">${fullName}</h3>
+                        ${pacient.codigoInterno ? `<p style="margin: 5px 0; color: #666;"><strong>Código interno:</strong> ${escapeHtml(pacient.codigoInterno)}</p>` : ''}
                         <p style="margin: 5px 0; color: #666;"><strong>DPI/Pasaporte:</strong> ${pacient.dpi || pacient.pasaporte || 'N/A'}</p>
                         <p style="margin: 5px 0; color: #666;"><strong>Teléfono:</strong> ${pacient.telefono || 'N/A'}</p>
                         <p style="margin: 5px 0; color: #666;"><strong>Email:</strong> ${pacient.email || 'N/A'}</p>

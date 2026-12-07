@@ -12,6 +12,24 @@ const idAutomatico = async () => {
   return idConSecuencia;
 };
 
+// Código interno del hospital. Se guarda en codigo_alternativo, donde ya quedaron los números
+// de expediente importados del Excel. undefined = el formulario no lo manda (no se toca); '' = se borra.
+const codigoInterno = (body) => {
+  if (!Object.prototype.hasOwnProperty.call(body, 'codigo_alternativo')) return undefined;
+  return String(body.codigo_alternativo ?? '').trim().toUpperCase().slice(0, 50);
+};
+
+// Otro paciente con el mismo código (sirve para buscar, no puede repetirse)
+const codigoRepetido = async (codigo, excluirId = null) => {
+  if (!codigo) return null;
+  const r = await pool.query(
+    `SELECT id, CONCAT_WS(' ', nombre, apellido_paterno, apellido_materno) AS nombre FROM pacientes
+     WHERE UPPER(TRIM(codigo_alternativo)) = $1 AND ($2::text IS NULL OR id::text <> $2::text) LIMIT 1`,
+    [codigo, excluirId == null ? null : String(excluirId)]);
+  return r.rows[0] || null;
+};
+const avisoCodigo = (codigo, otro) => `El código interno ${codigo} ya lo tiene ${otro.nombre || `el paciente ${otro.id}`}`;
+
 // Internamiento: si es reingreso y su fecha. Sin el dato (formularios viejos) no se toca nada.
 const reingreso = (body) => {
   if (body.es_reingreso === undefined || body.es_reingreso === null) return { esReingreso: null, fechaReingreso: null };
@@ -31,7 +49,7 @@ const getPacientes = async (req, res) => {
               nacionalidad, grado_academico, estado_civil, profesion, ocupacion, tiene_hijos,
               fecha_nacimiento, foto, notas, direccion, colonia, zona, municipio, departamento,
               is_cliente, fecha_registro, fecha_primer_consulta, motivo_consulta, referencia,
-              es_reingreso, to_char(fecha_reingreso, 'YYYY-MM-DD') AS fecha_reingreso
+              es_reingreso, to_char(fecha_reingreso, 'YYYY-MM-DD') AS fecha_reingreso, codigo_alternativo
        FROM pacientes 
        WHERE estado = 'activo'
        ORDER BY apellido_paterno, nombre`
@@ -64,7 +82,7 @@ const getPacienteById = async (req, res) => {
               estado_civil, profesion, ocupacion, nacionalidad, grado_academico,
               tipo_servicio, clasificacion, segmento_coex, foto, notas,
               tiene_hijos, fecha_primer_consulta, motivo_consulta, referencia,
-              es_reingreso, to_char(fecha_reingreso, 'YYYY-MM-DD') AS fecha_reingreso,
+              es_reingreso, to_char(fecha_reingreso, 'YYYY-MM-DD') AS fecha_reingreso, codigo_alternativo,
               estado, created_at, updated_at
        FROM pacientes 
        WHERE id = $1`,
@@ -93,11 +111,14 @@ const createPaciente = async (req, res) => {
             clasificacion, segmento_coex, is_cliente, tipo_servicio, foto, notas,
             fecha_primer_consulta, motivo_consulta, referencia } = req.body;
     const { esReingreso, fechaReingreso } = reingreso(req.body);
+    const codigo = codigoInterno(req.body);
 
     // Validar campos requeridos
     if (!nombre || !apellido_paterno) {
       return res.status(400).json({ error: 'Nombre y apellido paterno son requeridos' });
     }
+    const otroConCodigo = await codigoRepetido(codigo);
+    if (otroConCodigo) return res.status(409).json({ error: avisoCodigo(codigo, otroConCodigo) });
 
     // Verificar que DPI sea único (si se proporciona)
     if (dpi) {
@@ -132,7 +153,8 @@ const createPaciente = async (req, res) => {
       ['tipo_servicio', tipo_servicio || null], ['foto', foto || null], ['notas', notas || null],
       ['fecha_primer_consulta', fechaONulo(fecha_primer_consulta), 'date'], ['motivo_consulta', motivo_consulta || null],
       ['referencia', referencia || null],
-      ['es_reingreso', esReingreso === true], ['fecha_reingreso', esReingreso ? fechaReingreso : null, 'date']
+      ['es_reingreso', esReingreso === true], ['fecha_reingreso', esReingreso ? fechaReingreso : null, 'date'],
+      ['codigo_alternativo', codigo || null]
     ];
     // El ID lo pone la base si la columna tiene secuencia (producción: número); si no, se genera uno de texto
     if (!(await idAutomatico())) campos.unshift(['id', `PAC_${Date.now()}_${Math.floor(Math.random() * 1000)}`]);
@@ -178,6 +200,7 @@ const updatePaciente = async (req, res) => {
             clasificacion, segmento_coex, is_cliente, tipo_servicio, foto, notas,
             fecha_primer_consulta, motivo_consulta, referencia } = req.body;
     const { esReingreso, fechaReingreso } = reingreso(req.body);
+    const codigo = codigoInterno(req.body);
 
     console.log('\n✅ updatePaciente() iniciado para ID:', id);
 
@@ -186,6 +209,8 @@ const updatePaciente = async (req, res) => {
     if (existing.rows.length === 0) {
       return res.status(404).json({ error: 'Paciente no encontrado' });
     }
+    const otroConCodigo = await codigoRepetido(codigo, id);
+    if (otroConCodigo) return res.status(409).json({ error: avisoCodigo(codigo, otroConCodigo) });
 
     // Calcular edad si se proporciona fecha_nacimiento
     let edadCalculada = edad;
@@ -228,6 +253,7 @@ const updatePaciente = async (req, res) => {
            referencia = COALESCE($30, referencia),
            es_reingreso = COALESCE($31::boolean, es_reingreso),
            fecha_reingreso = CASE WHEN $31::boolean IS NULL THEN fecha_reingreso WHEN $31::boolean THEN $32::date ELSE NULL END,
+           codigo_alternativo = CASE WHEN $33::text IS NULL THEN codigo_alternativo ELSE NULLIF($33::text, '') END,
            updated_at = NOW()
        WHERE id = $1
        RETURNING *`,
@@ -235,7 +261,7 @@ const updatePaciente = async (req, res) => {
        fecha_nacimiento, genero, dpi, telefono, email, direccion, colonia, 
        zona, municipio, departamento, nacionalidad, estado_civil, profesion, ocupacion, grado_academico, tiene_hijos,
        clasificacion, segmento_coex, is_cliente, tipo_servicio, foto, notas, fecha_primer_consulta, motivo_consulta, referencia,
-       esReingreso, fechaReingreso]
+       esReingreso, fechaReingreso, codigo === undefined ? null : codigo]
     );
 
     console.log('✅ Paciente actualizado:', id);
