@@ -10,10 +10,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-    <link rel="stylesheet" href="css/style.css?v=20261207-3">
+    <link rel="stylesheet" href="css/style.css?v=20261208-1">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="css/tema-botengine.css?v=20261124-3">
-    <link rel="stylesheet" href="css/tema-oscuro-auto.css?v=20261124-3">
+    <link rel="stylesheet" href="css/tema-oscuro-auto.css?v=20261208-1">
     <link rel="stylesheet" href="css/tema-oscuro.css?v=20261124-3">
     <script>
         // Tema del perfil antes de pintar, para que no destelle en claro (js/tema.js hace el resto)
@@ -5358,7 +5358,7 @@
             <div class="modal-body">
                 <div class="tabs-group">
                     <button class="tab-btn active" onclick="showManagementTab('doctores')">
-                        <i class="fas fa-user-md"></i> Gestionar Doctores
+                        <i class="fas fa-user-md"></i> Doctores y horarios
                     </button>
                     <button class="tab-btn" onclick="showManagementTab('restricciones')">
                         <i class="fas fa-ban"></i> Restricciones
@@ -5370,7 +5370,7 @@
 
                 <!-- TAB: DOCTORES -->
                 <div id="mgmt-doctores" class="management-tab active">
-                    <h3>Gestión de Doctores</h3>
+                    <h3>Doctores y horario de atención</h3>
                     
                     <button class="btn btn-primary btn-sm" onclick="openAddDoctorForm()">
                         <i class="fas fa-plus"></i> Agregar Doctor
@@ -5479,72 +5479,22 @@
         </div>
     </div>
 
-    <!-- Modal for adding/editing doctor -->
+    <!-- Modal: horario de atención del doctor (Agenda > Administración) -->
     <div id="doctorModal" class="modal">
         <div class="modal-content modal-content-lg">
             <div class="modal-header">
-                <h2><i class="fas fa-user-md"></i> Gestionar Doctor</h2>
+                <h2><i class="fas fa-clock"></i> Horario de atención</h2>
                 <button class="modal-close">&times;</button>
             </div>
             <div class="modal-body">
-                <div class="form-section-title">Información Personal</div>
-
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>Nombre Completo <span class="required">*</span></label>
-                        <input type="text" id="doctorName" class="form-input" placeholder="Dr./Dra. Nombre Apellido" required>
-                    </div>
-                    <div class="form-group">
-                        <label>Especialidad <span class="required">*</span></label>
-                        <select id="doctorSpecialty" class="form-input" required>
-                            <option value="">Selecciona especialidad...</option>
-                            <option value="Cardiología">Cardiología</option>
-                            <option value="Dermatología">Dermatología</option>
-                            <option value="Neurología">Neurología</option>
-                            <option value="Pediatría">Pediatría</option>
-                            <option value="Oftalmología">Oftalmología</option>
-                            <option value="Ginecología">Ginecología</option>
-                            <option value="Urología">Urología</option>
-                            <option value="General">Medicina General</option>
-                        </select>
-                    </div>
-                </div>
-
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>Email <span class="required">*</span></label>
-                        <input type="email" id="doctorEmail" class="form-input" placeholder="doctor@clinic.com" required>
-                    </div>
-                    <div class="form-group">
-                        <label>Teléfono <span class="required">*</span></label>
-                        <input type="tel" id="doctorPhone" class="form-input" placeholder="+502 5555 1234" required>
-                    </div>
-                </div>
-
-                <div class="form-section-title">Condiciones Médicas Especialistas</div>
-                <p style="font-size: 12px; color: #666; margin-bottom: 10px;">Selecciona las condiciones que trata este doctor</p>
-
-                <div id="doctorConditions" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 20px;">
-                    <!-- Checkboxes de condiciones se generan dinámicamente -->
-                </div>
-
-                <div class="form-section-title">Horarios de Trabajo</div>
-
-                <div id="doctorSchedule" style="display: grid; gap: 10px;">
-                    <!-- Horarios se renderean dinámicamente -->
-                </div>
-
-                <div style="margin-top: 20px;">
-                    <label>
-                        <input type="checkbox" id="doctorActive" checked>
-                        <span><strong>Doctor Activo</strong></span>
-                    </label>
-                </div>
+                <p id="horarioDoctorNombre" style="font-weight: 600; margin: 0 0 6px;"></p>
+                <p class="form-hint" style="margin: 0 0 12px;">Marca los días que atiende y su horario. Un día puede tener más de un turno (por ejemplo 08:00 a 12:00 y 14:00 a 17:00). Las horas para agendar citas salen de aquí.</p>
+                <div id="doctorSchedule" class="horario-semanal"></div>
             </div>
             <div class="modal-footer">
                 <button class="btn btn-secondary modal-close-btn">Cancelar</button>
-                <button class="btn btn-primary" onclick="saveDoctorForm()">
-                    <i class="fas fa-save"></i> Guardar Doctor
+                <button class="btn btn-primary" id="btnGuardarHorario" onclick="saveDoctorForm()">
+                    <i class="fas fa-save"></i> Guardar horario
                 </button>
             </div>
         </div>
@@ -5859,6 +5809,7 @@
                 </div>
 
                 <div class="form-section-title">Horario Laboral</div>
+                <p id="personalHorarioPorDia" class="form-hint" hidden></p>
 
                 <div class="form-row">
                     <div class="form-group">
@@ -6140,7 +6091,7 @@
     <script src="js/ordenes-medicas.js?v=20261110-1"></script>
     <script src="js/ordenes-enfermeria.js?v=20261202-1"></script>
     <script src="js/control-medicamentos.js?v=20261110-1"></script>
-    <script src="js/personal.js?v=20261110-1"></script>
+    <script src="js/personal.js?v=20261208-1"></script>
     <script src="js/codigos-articulos.js?v=20261207-1"></script>
     <script src="js/abonos.js?v=20261029-1"></script>
     <script src="js/compras.js?v=20261110-1"></script>
@@ -6158,7 +6109,7 @@
     <script src="js/reports.js?v=20261018-1"></script>
     
     <!-- Módulos Agenda -->
-    <script src="js/agenda-avanzada.js?v=20261207-2"></script>
+    <script src="js/agenda-avanzada.js?v=20261208-1"></script>
     <script src="js/reservas-web.js?v=20261015-21"></script>
     <script src="js/confirmaciones.js?v=20261015-21"></script>
     <script src="js/google-calendar.js?v=20261015-21"></script>

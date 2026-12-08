@@ -110,6 +110,8 @@ const crearModuloPersonal = (cfg) => {
             horarioInicio: String(personal.horario_inicio ?? personal.horarioInicio ?? '08:00').slice(0, 5),
             horarioFin: String(personal.horario_fin ?? personal.horarioFin ?? '16:00').slice(0, 5),
             diasDisponibles: personal.dias_disponibles ?? personal.diasDisponibles ?? [],
+            // Horario por día configurado en la Agenda (solo Personal médico); null = mismo horario cada día
+            horarioSemanal: personal.horario_semanal ?? personal.horarioSemanal ?? null,
             estado: personal.estado || 'activo',
             dpi: personal.dpi || '',
             fotoPerfil: personal.foto_perfil ?? personal.fotoPerfil ?? null,
@@ -387,7 +389,7 @@ const crearModuloPersonal = (cfg) => {
                         <small style="color: #666;">${this.escapeHTML(personal.telefono)}</small>
                     </td>
                     <td style="padding: 12px 15px; font-size: 12px;">
-                        ${personal.horarioInicio} - ${personal.horarioFin}
+                        ${this.escapeHTML(this.textoHorario(personal))}
                     </td>
                     <td style="padding: 12px 15px; text-align: center;">
                         <span style="background: ${estadoBgColor}; color: ${estadoTextColor}; padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: 600;">
@@ -443,8 +445,37 @@ const crearModuloPersonal = (cfg) => {
     },
 
     enTurno(personal, ahora = this.momentoActual()) {
+        if (personal.horarioSemanal) {
+            return (personal.horarioSemanal[ahora.dia] || []).some(t => ahora.hora >= t.inicio && ahora.hora < t.fin);
+        }
         return (personal.diasDisponibles || []).includes(ahora.dia)
             && ahora.hora >= personal.horarioInicio && ahora.hora < personal.horarioFin;
+    },
+
+    // "Lun 07:00–15:00 · Mié, Jue 14:00–17:00" (horario por día) o "08:00 - 16:00"
+    textoHorario(personal) {
+        if (!personal.horarioSemanal) return `${personal.horarioInicio} - ${personal.horarioFin}`;
+        const corto = { lunes: 'Lun', martes: 'Mar', miercoles: 'Mié', jueves: 'Jue', viernes: 'Vie', sabado: 'Sáb', domingo: 'Dom' };
+        const grupos = [];
+        Object.keys(corto).forEach(dia => {
+            const turnos = personal.horarioSemanal[dia] || [];
+            if (!turnos.length) return;
+            const texto = turnos.map(t => `${t.inicio}–${t.fin}`).join(' y ');
+            const grupo = grupos.find(g => g.texto === texto);
+            if (grupo) grupo.dias.push(corto[dia]);
+            else grupos.push({ texto, dias: [corto[dia]] });
+        });
+        return grupos.map(g => `${g.dias.join(', ')} ${g.texto}`).join(' · ');
+    },
+
+    // Aviso en el formulario cuando la persona tiene horario por día (Agenda)
+    avisoHorarioPorDia(personal) {
+        const aviso = campo('HorarioPorDia');
+        if (!aviso) return;
+        aviso.hidden = !personal?.horarioSemanal;
+        aviso.textContent = personal?.horarioSemanal
+            ? `Horario de atención por día (configurado en Agenda): ${this.textoHorario(personal)}. Si cambias aquí los días o las horas, se reemplaza por un mismo horario para todos los días marcados.`
+            : '';
     },
 
     telefonoEmergencia(personal) {
@@ -482,7 +513,7 @@ const crearModuloPersonal = (cfg) => {
                             <div class="personal-emergencia-datos">
                                 <strong>${this.escapeHTML(`${personal.nombre} ${personal.apellidoPaterno}`)}</strong>
                                 <small>${this.escapeHTML(cfg.profesional.resumen(personal))}</small>
-                                <span class="personal-emergencia-estado${turno ? ' en-turno' : ''}">${turno ? 'En turno ahora' : 'De llamada'} · ${personal.horarioInicio}–${personal.horarioFin}</span>
+                                <span class="personal-emergencia-estado${turno ? ' en-turno' : ''}">${turno ? 'En turno ahora' : 'De llamada'} · ${this.escapeHTML(this.textoHorario(personal))}</span>
                             </div>
                             <a class="btn btn-sm btn-primary personal-emergencia-llamar" href="tel:${this.escapeHTML(telefono.replace(/[^\d+]/g, ''))}" title="Llamar a ${this.escapeHTML(personal.nombre)}">
                                 <i class="fas fa-phone" aria-hidden="true"></i> ${this.escapeHTML(telefono)}
@@ -903,6 +934,7 @@ const crearModuloPersonal = (cfg) => {
         campo('HorarioFin').value = '16:00';
         campo('Estado').value = 'activo';
         this.setDiasLaborales(['lunes', 'martes', 'miercoles', 'jueves', 'viernes']);
+        this.avisoHorarioPorDia(null);
         campo('DPI').value = '';
         this.setCamposEmergencia(false, '');
         this.resetImagenes();
@@ -1130,8 +1162,8 @@ const crearModuloPersonal = (cfg) => {
 
                         <div style="background: #f5f5f5; padding: 12px; border-radius: 4px;">
                             <strong style="color: #667eea;">Horario Laboral</strong><br>
-                            <p style="margin: 5px 0;">${personal.horarioInicio} - ${personal.horarioFin}</p>
-                            <small style="color: #666;">Días: ${(personal.diasDisponibles || []).join(', ')}</small>
+                            <p style="margin: 5px 0;">${this.escapeHTML(this.textoHorario(personal))}</p>
+                            ${personal.horarioSemanal ? '' : `<small style="color: #666;">Días: ${(personal.diasDisponibles || []).join(', ')}</small>`}
                         </div>
 
                         <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 15px;">
@@ -1185,6 +1217,7 @@ const crearModuloPersonal = (cfg) => {
         campo('HorarioFin').value = personal.horarioFin;
         campo('Estado').value = personal.estado;
         this.setDiasLaborales(personal.diasDisponibles);
+        this.avisoHorarioPorDia(personal);
         campo('DPI').value = this.formatearDPI(personal.dpi);
         this.setCamposEmergencia(personal.disponibleEmergencias, personal.telefonoEmergencia);
         this.resetImagenes();
@@ -1281,10 +1314,12 @@ const crearModuloPersonal = (cfg) => {
                             <h4 style="margin: 0 0 10px 0; color: #27ae60;">Días Disponibles</h4>
                             <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;">
                                 ${['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'].map(dia => {
-                                    const disponible = (personal.diasDisponibles || []).includes(dia);
+                                    const turnos = personal.horarioSemanal?.[dia] || [];
+                                    const disponible = personal.horarioSemanal ? turnos.length > 0 : (personal.diasDisponibles || []).includes(dia);
                                     return `
                                         <div style="background: ${disponible ? '#4caf50' : '#ddd'}; color: ${disponible ? 'white' : '#666'}; padding: 10px; border-radius: 4px; text-align: center; font-weight: 600;">
                                             ${dia.charAt(0).toUpperCase() + dia.slice(1)}
+                                            ${turnos.length ? `<div style="font-weight: 400; font-size: 12px;">${turnos.map(t => `${t.inicio}–${t.fin}`).join('<br>')}</div>` : ''}
                                         </div>
                                     `;
                                 }).join('')}

@@ -22,6 +22,10 @@ const AgendaAvanzadaModule = {
     },
 
     DIAS_SEMANA: ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'],
+    DIAS_ORDEN: ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'],
+    DIA_NOMBRE: { lunes: 'Lunes', martes: 'Martes', miercoles: 'Miércoles', jueves: 'Jueves', viernes: 'Viernes', sabado: 'Sábado', domingo: 'Domingo' },
+    DIA_PLURAL: { lunes: 'lunes', martes: 'martes', miercoles: 'miércoles', jueves: 'jueves', viernes: 'viernes', sabado: 'sábados', domingo: 'domingos' },
+    DIA_CORTO: { lunes: 'Lun', martes: 'Mar', miercoles: 'Mié', jueves: 'Jue', viernes: 'Vie', sabado: 'Sáb', domingo: 'Dom' },
 
     // Colores asignados a cada doctor según su posición
     PALETA_DOCTORES: [
@@ -56,6 +60,40 @@ const AgendaAvanzadaModule = {
 
     getDoctor(doctorId) {
         return this.state.doctores.find(d => String(d.id) === String(doctorId));
+    },
+
+    // ========== HORARIO DE ATENCIÓN ==========
+    // horariosLaborales: { lunes: [{ inicio: '07:00', fin: '15:00' }], miercoles: [...], martes: [] ... }
+
+    aMinutos(hora) {
+        const [h, m] = String(hora).split(':').map(Number);
+        return h * 60 + m;
+    },
+
+    aHora(minutos) {
+        return `${String(Math.floor(minutos / 60)).padStart(2, '0')}:${String(minutos % 60).padStart(2, '0')}`;
+    },
+
+    turnosDelDia(doctor, dateStr) {
+        return doctor?.horariosLaborales?.[this.diaSemana(dateStr)] || [];
+    },
+
+    textoTurnos(turnos) {
+        return turnos.map(t => `${t.inicio}–${t.fin}`).join(' y ');
+    },
+
+    // "Lun 07:00–15:00 · Mié, Jue 14:00–17:00": días con el mismo horario van juntos
+    textoHorario(horarios) {
+        const grupos = [];
+        this.DIAS_ORDEN.forEach(dia => {
+            const turnos = horarios?.[dia] || [];
+            if (!turnos.length) return;
+            const texto = this.textoTurnos(turnos);
+            const grupo = grupos.find(g => g.texto === texto);
+            if (grupo) grupo.dias.push(dia);
+            else grupos.push({ texto, dias: [dia] });
+        });
+        return grupos.map(g => `${g.dias.map(d => this.DIA_CORTO[d]).join(', ')} ${g.texto}`).join(' · ') || 'Sin horario de atención';
     },
 
     // Inicializar
@@ -185,9 +223,14 @@ const AgendaAvanzadaModule = {
         const dias = personal.dias_disponibles ?? personal.diasDisponibles ?? [];
         const inicio = String(personal.horario_inicio ?? personal.horarioInicio ?? '08:00').slice(0, 5);
         const fin = String(personal.horario_fin ?? personal.horarioFin ?? '16:00').slice(0, 5);
+        // Horario por día (Agenda > Administración); sin él, el mismo horario todos los días laborales
+        const semanal = personal.horario_semanal ?? personal.horarioSemanal ?? null;
         const horariosLaborales = {};
         this.DIAS_SEMANA.forEach(dia => {
-            horariosLaborales[dia] = dias.includes(dia) ? { inicio, fin } : { inicio: null, fin: null };
+            horariosLaborales[dia] = semanal
+                ? (Array.isArray(semanal[dia]) ? semanal[dia] : [])
+                    .map(t => ({ inicio: String(t.inicio).slice(0, 5), fin: String(t.fin).slice(0, 5) }))
+                : (dias.includes(dia) ? [{ inicio, fin }] : []);
         });
 
         const nombre = [personal.nombre, personal.apellido_paterno ?? personal.apellidoPaterno, personal.apellido_materno ?? personal.apellidoMaterno]
@@ -205,8 +248,8 @@ const AgendaAvanzadaModule = {
             color,
             bgColor,
             horariosLaborales,
-            horarioTexto: `${inicio}–${fin}`,
-            diasTexto: dias.map(d => d.slice(0, 3)).join(', ')
+            horarioPorDia: Boolean(semanal),
+            horarioTexto: this.textoHorario(horariosLaborales)
         };
     },
 
@@ -445,7 +488,7 @@ const AgendaAvanzadaModule = {
             return;
         }
         info.innerHTML = `<i class="fas fa-stethoscope" aria-hidden="true"></i> ${this.escapeHTML(doctor.especialidad || 'Sin especialidad')}
-            · <i class="fas fa-clock" aria-hidden="true"></i> ${this.escapeHTML(doctor.horarioTexto)} (${this.escapeHTML(doctor.diasTexto || 'sin días')})
+            · <i class="fas fa-clock" aria-hidden="true"></i> ${this.escapeHTML(doctor.horarioTexto)}
             ${doctor.numeroColegiado ? `· Col. ${this.escapeHTML(doctor.numeroColegiado)}` : ''}`;
     },
 
@@ -476,8 +519,8 @@ const AgendaAvanzadaModule = {
 
         if (availableHours.length === 0) {
             const doctor = this.getDoctor(doctorId);
-            const motivo = doctor && !doctor.horariosLaborales?.[this.diaSemana(dateStr)]?.inicio
-                ? `No atiende los ${this.diaSemana(dateStr)}`
+            const motivo = doctor && !this.turnosDelDia(doctor, dateStr).length
+                ? `No atiende los ${this.DIA_PLURAL[this.diaSemana(dateStr)]}`
                 : 'No hay horas disponibles';
             hoursSelect.innerHTML = `<option value="">${motivo}</option>`;
             return;
@@ -494,13 +537,9 @@ const AgendaAvanzadaModule = {
         const doctor = this.getDoctor(doctorId);
         if (!doctor) return [];
 
-        const dayName = this.diaSemana(dateStr);
-        const horarios = doctor.horariosLaborales?.[dayName];
-
-        // Si no trabaja ese día
-        if (!horarios || !horarios.inicio) {
-            return [];
-        }
+        // Turnos de ese día de la semana (vacío si no atiende)
+        const turnos = this.turnosDelDia(doctor, dateStr);
+        if (!turnos.length) return [];
 
         // Verificar si hay bloqueo de personal
         const enBloqueo = this.state.bloqueoPersonal.some(bloqueo =>
@@ -515,32 +554,21 @@ const AgendaAvanzadaModule = {
         const restricciones = this.state.restriccionesDoctor[doctorId];
         const duracion = restricciones?.duracionCitaMinutos || 30;
 
-        // Generar horas disponibles
+        // Horas de cada turno, sin las que ya tienen cita
         const horas = [];
-        const [startHour, startMin] = horarios.inicio.split(':').map(Number);
-        const [endHour, endMin] = horarios.fin.split(':').map(Number);
-
-        let currentTime = new Date();
-        currentTime.setHours(startHour, startMin, 0, 0);
-        const endTime = new Date();
-        endTime.setHours(endHour, endMin, 0, 0);
-
-        while (currentTime < endTime) {
-            const timeStr = currentTime.toTimeString().substring(0, 5);
-            const citaExistente = this.state.citas.some(cita =>
-                String(cita.id) !== String(excludedAppointmentId) &&
-                String(cita.doctorId) === String(doctorId) &&
-                cita.fecha === dateStr &&
-                cita.hora === timeStr &&
-                cita.estado !== 'Cancelada'
-            );
-
-            if (!citaExistente) {
-                horas.push(timeStr);
+        turnos.forEach(turno => {
+            for (let minuto = this.aMinutos(turno.inicio); minuto < this.aMinutos(turno.fin); minuto += duracion) {
+                const timeStr = this.aHora(minuto);
+                const citaExistente = this.state.citas.some(cita =>
+                    String(cita.id) !== String(excludedAppointmentId) &&
+                    String(cita.doctorId) === String(doctorId) &&
+                    cita.fecha === dateStr &&
+                    cita.hora === timeStr &&
+                    cita.estado !== 'Cancelada'
+                );
+                if (!citaExistente) horas.push(timeStr);
             }
-
-            currentTime.setMinutes(currentTime.getMinutes() + duracion);
-        }
+        });
 
         return horas;
     },
@@ -1218,10 +1246,10 @@ const AgendaAvanzadaModule = {
 
         // Verificar el día de la semana
         const dayName = this.diaSemana(dateStr);
-        const horarios = doctor.horariosLaborales?.[dayName];
+        const turnos = this.turnosDelDia(doctor, dateStr);
 
-        if (!horarios || !horarios.inicio) {
-            return { available: false, message: `El doctor no atiende los ${dayName}s` };
+        if (!turnos.length) {
+            return { available: false, message: `El doctor no atiende los ${this.DIA_PLURAL[dayName]}` };
         }
 
         // Verificar si hay bloqueo de personal (vacaciones, permisos)
@@ -1247,17 +1275,10 @@ const AgendaAvanzadaModule = {
             return { available: false, message: `Esa hora (${timeStr}) ya está reservada` };
         }
 
-        // Verificar rango horario
-        const [appHour, appMin] = timeStr.split(':').map(Number);
-        const [startHour, startMin] = horarios.inicio.split(':').map(Number);
-        const [endHour, endMin] = horarios.fin.split(':').map(Number);
-
-        const appTime = appHour * 60 + appMin;
-        const startTime = startHour * 60 + startMin;
-        const endTime = endHour * 60 + endMin;
-
-        if (appTime < startTime || appTime >= endTime) {
-            return { available: false, message: `Hora fuera del horario laboral (${horarios.inicio} - ${horarios.fin})` };
+        // Verificar que la hora caiga dentro de alguno de los turnos del día
+        const appTime = this.aMinutos(timeStr);
+        if (!turnos.some(t => appTime >= this.aMinutos(t.inicio) && appTime < this.aMinutos(t.fin))) {
+            return { available: false, message: `Hora fuera del horario de atención del ${this.DIA_NOMBRE[dayName].toLowerCase()} (${this.textoTurnos(turnos)})` };
         }
 
         return { available: true, message: 'Disponible' };
@@ -1502,6 +1523,10 @@ const AgendaAvanzadaModule = {
 
     // ========== GESTIÓN DE DOCTORES ==========
 
+    puedeEditarHorario() {
+        return typeof Permisos === 'undefined' || Permisos.puede('agenda', 'edit') || Permisos.puede('personal', 'edit');
+    },
+
     renderDoctoresList() {
         const container = document.getElementById('doctoresList');
         if (!container) return;
@@ -1511,45 +1536,40 @@ const AgendaAvanzadaModule = {
             return;
         }
 
+        const editar = this.puedeEditarHorario();
         container.innerHTML = `
-            <p class="form-hint">Estos doctores vienen de <strong>Personal Médico</strong>. Para agregar, editar o dar de baja, hazlo desde ese módulo.</p>
+            <p class="form-hint">Los doctores vienen de <strong>Personal Médico</strong>. Aquí se configura su <strong>horario de atención</strong> por día; las horas para agendar salen de ese horario.</p>
             <div class="doctors-grid">
                 ${this.state.doctores.map(doc => {
-                    const bgColor = doc.bgColor || '#f0f0f0';
                     const color = doc.color || '#666';
+                    const diasHtml = this.DIAS_ORDEN.map(dia => {
+                        const turnos = doc.horariosLaborales?.[dia] || [];
+                        return `<div class="horario-resumen-dia${turnos.length ? '' : ' libre'}">
+                            <strong>${this.DIA_CORTO[dia]}</strong>
+                            <span>${turnos.length ? turnos.map(t => `${t.inicio}–${t.fin}`).join('<br>') : 'No atiende'}</span>
+                        </div>`;
+                    }).join('');
                     return `
-                    <div class="doctor-card" style="border-left: 4px solid ${color}; background: linear-gradient(to right, ${bgColor}, white); padding: 15px; border-radius: 5px; margin-bottom: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
-                        <div style="display: flex; justify-content: space-between; align-items: start;">
+                    <div class="doctor-card" style="border-left: 4px solid ${color}; background: linear-gradient(to right, ${doc.bgColor || '#f0f0f0'}, white); padding: 15px; border-radius: 5px; margin-bottom: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <div style="display: flex; justify-content: space-between; align-items: start; gap: 12px; flex-wrap: wrap;">
                             <div>
-                                <h4 style="color: ${color}; margin: 0 0 8px 0;">${this.escapeHTML(doc.nombre)}</h4>
-                                <p style="margin: 5px 0; font-size: 13px;"><i class="fas fa-clock"></i> ${this.escapeHTML(doc.horarioTexto || '')} · ${this.escapeHTML(doc.diasTexto || '')}</p>
-                                <p style="margin: 5px 0; font-size: 13px; color: ${color}; font-weight: bold;">
-                                    <i class="fas fa-stethoscope"></i> ${doc.especialidad}
+                                <h4 style="color: ${color}; margin: 0 0 6px 0;">${this.escapeHTML(doc.nombre)}</h4>
+                                <p style="margin: 0; font-size: 13px; color: ${color}; font-weight: bold;">
+                                    <i class="fas fa-stethoscope" aria-hidden="true"></i> ${this.escapeHTML(doc.especialidad || 'Sin especialidad')}
+                                    ${doc.estado !== 'activo' ? ' · <span style="color:#b91c1c;">Inactivo</span>' : ''}
                                 </p>
-                                <p style="margin: 5px 0; font-size: 13px;">
-                                    <i class="fas fa-envelope"></i> ${doc.email}
-                                </p>
-                                <p style="margin: 5px 0; font-size: 13px;">
-                                    <i class="fas fa-phone"></i> ${doc.telefono}
-                                </p>
-                                ${doc.condiciones && doc.condiciones.length > 0 ? `
-                                    <p style="margin: 8px 0; font-size: 12px;">
-                                        <strong>Especialidades:</strong> ${doc.condiciones.join(', ')}
-                                    </p>
-                                ` : ''}
-                                <span class="badge" style="background: ${color}; color: white; padding: 4px 8px; border-radius: 3px; margin-top: 8px; display: inline-block;">
-                                    ${doc.estado === 'activo' ? '✓ Activo' : '✗ Inactivo'}
-                                </span>
                             </div>
-                            <div>
-                                <button class="btn btn-sm btn-info" onclick="editDoctorFormAction('${doc.id}')" style="display: block; margin-bottom: 5px;">
-                                    <i class="fas fa-edit"></i> Editar
+                            <div style="display: flex; gap: 6px;">
+                                ${editar ? `<button class="btn btn-sm btn-primary" onclick="editDoctorFormAction('${this.escapeHTML(doc.id)}')">
+                                    <i class="fas fa-clock" aria-hidden="true"></i> Horario de atención
+                                </button>` : ''}
+                                <button class="btn btn-sm btn-secondary" onclick="AgendaAvanzadaModule.irAPersonalMedico()" title="Datos del doctor en Personal Médico">
+                                    <i class="fas fa-id-card" aria-hidden="true"></i> Ficha
                                 </button>
-
                             </div>
                         </div>
-                    </div>
-                `;
+                        <div class="horario-resumen">${diasHtml}</div>
+                    </div>`;
                 }).join('')}
             </div>
         `;
@@ -1559,163 +1579,158 @@ const AgendaAvanzadaModule = {
         // Los doctores se registran en Personal Médico (fuente única)
         this.irAPersonalMedico();
         setTimeout(() => document.getElementById('btnNuevoPersonal')?.click(), 150);
-        return;
-        document.getElementById('doctorName').value = '';
-        document.getElementById('doctorSpecialty').value = '';
-        document.getElementById('doctorEmail').value = '';
-        document.getElementById('doctorPhone').value = '';
-        document.getElementById('doctorActive').checked = true;
-
-        this.renderDoctorConditionsCheckboxes();
-        this.renderDoctorScheduleForm();
-
-        const modal = document.getElementById('doctorModal');
-        if (modal) {
-            modal.style.display = 'block';
-        }
     },
 
+    // Abre el editor del horario de atención del doctor
     editDoctorForm(doctorId) {
-        this.irAPersonalMedico();
-        return;
-        const doctor = this.state.doctores.find(d => d.id === doctorId);
-        if (!doctor) return;
-
-        document.getElementById('doctorName').value = doctor.nombre;
-        document.getElementById('doctorSpecialty').value = doctor.especialidad;
-        document.getElementById('doctorEmail').value = doctor.email;
-        document.getElementById('doctorPhone').value = doctor.telefono;
-        document.getElementById('doctorActive').checked = doctor.estado === 'activo';
-
-        this.renderDoctorConditionsCheckboxes(doctor.condiciones || []);
-        this.renderDoctorScheduleForm(doctor.horariosLaborales);
-
+        const doctor = this.getDoctor(doctorId);
         const modal = document.getElementById('doctorModal');
-        if (modal) {
-            modal.style.display = 'block';
-            modal.dataset.doctorId = doctorId;
-        }
-    },
-
-    renderDoctorConditionsCheckboxes(selectedConditions = []) {
-        const container = document.getElementById('doctorConditions');
-        if (!container) return;
-
-        const allConditions = [
-            'Hipertensión', 'Arritmias', 'Dermatitis', 'Psoriasis', 'Acné',
-            'Migrañas', 'Epilepsia', 'Parkinson', 'Diabetes', 'Asma',
-            'Alergias', 'Gastritis', 'Colesterol', 'Anemia', 'Artritis'
-        ];
-
-        container.innerHTML = allConditions.map(condition => `
-            <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-                <input type="checkbox" value="${condition}" ${selectedConditions.includes(condition) ? 'checked' : ''} class="doctor-condition-checkbox">
-                <span>${condition}</span>
-            </label>
-        `).join('');
-    },
-
-    renderDoctorScheduleForm(horarios = null) {
-        const container = document.getElementById('doctorSchedule');
-        if (!container) return;
-
-        const dias = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'];
-        const horariosDefault = {
-            'lunes': { inicio: '08:00', fin: '17:00' },
-            'martes': { inicio: '08:00', fin: '17:00' },
-            'miercoles': { inicio: '08:00', fin: '17:00' },
-            'jueves': { inicio: '08:00', fin: '17:00' },
-            'viernes': { inicio: '08:00', fin: '17:00' },
-            'sabado': { inicio: '09:00', fin: '13:00' },
-            'domingo': { inicio: null, fin: null }
-        };
-
-        const horariosActuales = horarios || horariosDefault;
-
-        container.innerHTML = dias.map(dia => {
-            const inicio = horariosActuales[dia]?.inicio || '';
-            const fin = horariosActuales[dia]?.fin || '';
-
-            return `
-                <div style="display: grid; grid-template-columns: 100px 1fr 1fr 1fr; gap: 10px; align-items: center; padding: 10px; background: #f9f9f9; border-radius: 3px;">
-                    <strong style="text-transform: capitalize;">${dia}</strong>
-                    <label style="font-size: 12px;">Inicio</label>
-                    <input type="time" value="${inicio}" class="form-input schedule-start-${dia}" style="padding: 5px;">
-                    <input type="time" value="${fin}" class="form-input schedule-end-${dia}" style="padding: 5px;">
-                </div>
-            `;
-        }).join('');
-    },
-
-    saveDoctorForm() {
-        const name = document.getElementById('doctorName').value;
-        const specialty = document.getElementById('doctorSpecialty').value;
-        const email = document.getElementById('doctorEmail').value;
-        const phone = document.getElementById('doctorPhone').value;
-        const isActive = document.getElementById('doctorActive').checked;
-
-        if (!name || !specialty || !email || !phone) {
-            alert('Por favor completa los campos requeridos');
+        if (!doctor || !modal) return;
+        if (!this.puedeEditarHorario()) {
+            showNotification('No tienes permiso para cambiar horarios', 'error');
             return;
         }
 
-        // Recopilar condiciones seleccionadas
-        const selectedConditions = Array.from(document.querySelectorAll('.doctor-condition-checkbox:checked'))
-            .map(cb => cb.value);
+        document.getElementById('horarioDoctorNombre').textContent = `${doctor.nombre}${doctor.especialidad ? ` · ${doctor.especialidad}` : ''}`;
+        this.renderDoctorScheduleForm(doctor.horariosLaborales);
+        modal.dataset.doctorId = doctor.id;
+        modal.style.display = 'block';
+    },
 
-        // Recopilar horarios
-        const dias = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'];
-        const horarios = {};
-        dias.forEach(dia => {
-            const inicio = document.querySelector(`.schedule-start-${dia}`)?.value;
-            const fin = document.querySelector(`.schedule-end-${dia}`)?.value;
-            horarios[dia] = {
-                inicio: inicio || null,
-                fin: fin || null
-            };
-        });
+    htmlTurno(turno = {}) {
+        return `<div class="horario-turno">
+            <input type="time" class="form-input" data-inicio value="${this.escapeHTML(turno.inicio || '')}" aria-label="Hora de inicio">
+            <span>a</span>
+            <input type="time" class="form-input" data-fin value="${this.escapeHTML(turno.fin || '')}" aria-label="Hora de fin">
+            <button type="button" class="btn btn-sm btn-secondary" data-quitar-turno title="Quitar turno" aria-label="Quitar turno"><i class="fas fa-times" aria-hidden="true"></i></button>
+        </div>`;
+    },
 
-        const modal = document.getElementById('doctorModal');
-        const doctorId = modal.dataset.doctorId;
+    renderDoctorScheduleForm(horarios = {}) {
+        const container = document.getElementById('doctorSchedule');
+        if (!container) return;
 
-        if (doctorId) {
-            // Editar
-            const doctor = this.state.doctores.find(d => d.id === doctorId);
-            if (doctor) {
-                doctor.nombre = name;
-                doctor.especialidad = specialty;
-                doctor.email = email;
-                doctor.telefono = phone;
-                doctor.condiciones = selectedConditions;
-                doctor.horariosLaborales = horarios;
-                doctor.estado = isActive ? 'activo' : 'inactivo';
+        container.innerHTML = this.DIAS_ORDEN.map(dia => {
+            const turnos = horarios?.[dia] || [];
+            return `
+                <div class="horario-dia${turnos.length ? '' : ' libre'}" data-dia="${dia}">
+                    <label class="horario-dia-nombre">
+                        <input type="checkbox" data-atiende ${turnos.length ? 'checked' : ''}> ${this.DIA_NOMBRE[dia]}
+                    </label>
+                    <div class="horario-turnos">
+                        ${turnos.map(t => this.htmlTurno(t)).join('')}
+                        <span class="horario-no-atiende">No atiende</span>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-secondary horario-agregar" data-agregar-turno title="Agregar otro turno ese día">
+                        <i class="fas fa-plus" aria-hidden="true"></i> Turno
+                    </button>
+                </div>`;
+        }).join('');
+
+        if (container.dataset.listo) return;
+        container.dataset.listo = '1';
+        container.addEventListener('click', (e) => {
+            const fila = e.target.closest('.horario-dia');
+            if (!fila) return;
+            if (e.target.closest('[data-agregar-turno]')) {
+                this.agregarTurno(fila);
+            } else if (e.target.closest('[data-quitar-turno]')) {
+                e.target.closest('.horario-turno').remove();
+                if (!fila.querySelector('.horario-turno')) this.marcarDia(fila, false);
             }
+        });
+        container.addEventListener('change', (e) => {
+            if (!e.target.matches('[data-atiende]')) return;
+            const fila = e.target.closest('.horario-dia');
+            if (e.target.checked && !fila.querySelector('.horario-turno')) this.agregarTurno(fila);
+            else this.marcarDia(fila, e.target.checked);
+        });
+    },
+
+    marcarDia(fila, atiende) {
+        fila.classList.toggle('libre', !atiende);
+        fila.querySelector('[data-atiende]').checked = atiende;
+    },
+
+    // Nuevo turno: después del último del día, o copia del horario de otro día ya puesto
+    agregarTurno(fila) {
+        const turnosFila = this.leerTurnos(fila);
+        let turno;
+        if (turnosFila.length) {
+            const ultimo = turnosFila[turnosFila.length - 1];
+            const inicio = Math.min(this.aMinutos(ultimo.fin || '12:00') + 60, 23 * 60);
+            turno = { inicio: this.aHora(inicio), fin: this.aHora(Math.min(inicio + 180, 23 * 60 + 59)) };
         } else {
-            // Crear
-            const newDoctor = {
-                id: `DOC-${Date.now()}`,
-                nombre: name,
-                especialidad: specialty,
-                email: email,
-                telefono: phone,
-                condiciones: selectedConditions,
-                horariosLaborales: horarios,
-                estado: isActive ? 'activo' : 'inactivo',
-                fechaCreacion: new Date().toISOString()
-            };
-            this.state.doctores.push(newDoctor);
+            const otro = [...document.querySelectorAll('#doctorSchedule .horario-dia:not(.libre)')]
+                .map(f => this.leerTurnos(f)[0]).find(t => t?.inicio && t?.fin);
+            turno = otro || { inicio: '08:00', fin: '16:00' };
+        }
+        fila.querySelector('.horario-no-atiende').insertAdjacentHTML('beforebegin', this.htmlTurno(turno));
+        this.marcarDia(fila, true);
+    },
+
+    leerTurnos(fila) {
+        return [...fila.querySelectorAll('.horario-turno')].map(t => ({
+            inicio: t.querySelector('[data-inicio]').value,
+            fin: t.querySelector('[data-fin]').value
+        }));
+    },
+
+    // Guarda el horario de atención en Personal Médico
+    async saveDoctorForm() {
+        const modal = document.getElementById('doctorModal');
+        const doctor = this.getDoctor(modal?.dataset.doctorId);
+        if (!doctor) return;
+
+        const horario = {};
+        for (const fila of document.querySelectorAll('#doctorSchedule .horario-dia')) {
+            if (!fila.querySelector('[data-atiende]').checked) continue;
+            const dia = fila.dataset.dia;
+            const turnos = this.leerTurnos(fila);
+            const incompleto = turnos.find(t => !t.inicio || !t.fin);
+            if (incompleto) {
+                showNotification(`${this.DIA_NOMBRE[dia]}: escribe la hora de inicio y de fin de cada turno`, 'error');
+                return;
+            }
+            const malo = turnos.find(t => t.fin <= t.inicio);
+            if (malo) {
+                showNotification(`${this.DIA_NOMBRE[dia]}: la hora de fin (${malo.fin}) debe ser después de la de inicio (${malo.inicio})`, 'error');
+                return;
+            }
+            if (turnos.length) horario[dia] = turnos;
+        }
+        if (!Object.keys(horario).length) {
+            showNotification('Marca al menos un día en que atiende el doctor', 'error');
+            return;
         }
 
-        this.saveDoctorestoStorage();
-        this.loadFilters();
-        this.renderDoctoresList();
+        const boton = document.getElementById('btnGuardarHorario');
+        if (boton) boton.disabled = true;
+        try {
+            const respuesta = await fetch(`${this.getApiBase()}/personal-medico/${encodeURIComponent(doctor.id)}/horario`, {
+                method: 'PUT',
+                headers: { Authorization: `Bearer ${authManager.getToken()}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ horario_semanal: horario })
+            });
+            const datos = await respuesta.json().catch(() => ({}));
+            if (!respuesta.ok) throw new Error(datos.error || datos.message || `Error ${respuesta.status}`);
 
-        if (modal) {
+            const indice = this.state.doctores.indexOf(doctor);
+            this.state.doctores[indice] = this.mapPersonalADoctor(datos.personal, indice);
+            this.renderDoctoresList();
+            this.renderDoctorInfo();
+            this.updateAvailableHours();
+            this.renderCalendar();
+            // Personal Médico carga sus datos una vez: que muestre el horario nuevo
+            window.PersonalModule?.loadData?.();
             modal.style.display = 'none';
             delete modal.dataset.doctorId;
+            showNotification(`Horario de ${doctor.nombre} guardado`, 'success');
+        } catch (error) {
+            showNotification(`No se pudo guardar el horario: ${error.message}`, 'error');
+        } finally {
+            if (boton) boton.disabled = false;
         }
-
-        alert('✓ Doctor guardado correctamente');
     },
 
     removeDoctor(doctorId) {

@@ -12146,3 +12146,48 @@ body.chat-abierto {
 .articulo-stock { margin-bottom: 12px; }
 .articulo-stock-check { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
 .articulo-stock-check input { width: 18px; height: 18px; }
+
+/* ============================================
+   AGENDA: HORARIO DE ATENCIÓN POR DÍA
+   ============================================ */
+.horario-resumen {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 12px;
+}
+.horario-resumen-dia {
+    background: #ffffff;
+    border: 1px solid #d9e2ec;
+    border-radius: 6px;
+    padding: 6px;
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.35;
+}
+.horario-resumen-dia strong { display: block; color: #334e68; }
+.horario-resumen-dia.libre { background: #f5f7fa; color: #9aa5b1; }
+.horario-semanal { display: grid; gap: 8px; }
+.horario-dia {
+    display: grid;
+    grid-template-columns: 130px 1fr auto;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 10px;
+    border: 1px solid #d9e2ec;
+    border-radius: 6px;
+    background: #ffffff;
+}
+.horario-dia.libre { background: #f5f7fa; }
+.horario-dia-nombre { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; margin: 0; }
+.horario-turnos { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.horario-turno { display: flex; align-items: center; gap: 6px; }
+.horario-turno .form-input { width: 120px; padding: 5px 8px; }
+.horario-no-atiende { display: none; color: #829ab1; font-size: 13px; }
+.horario-dia.libre .horario-turno,
+.horario-dia.libre .horario-agregar { display: none; }
+.horario-dia.libre .horario-no-atiende { display: inline; }
+@media (max-width: 640px) {
+    .horario-resumen { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .horario-dia { grid-template-columns: 1fr; }
+}

@@ -1,6 +1,7 @@
 const pool = require('../db/connection');
 const { cargarPermisos } = require('../middleware/auth');
 const { validarSubida, limpiarNombre, enviarArchivo } = require('../services/archivos');
+const horarioSemanal = require('../services/horarioSemanal');
 
 // ============================================
 // Base común de Personal médico y Personal (administrativo y de apoyo).
@@ -124,12 +125,27 @@ const crearControladorPersonal = (cfg) => {
 
   const disponible = async () => !cfg.requiereMigracion || migracionLista();
 
+  // Horario por día (npm run migrate:horario-semanal, solo Personal médico). Se revisa hasta que exista.
+  let horarioListo = false;
+  const conHorario = async () => {
+    if (!horarioListo) {
+      const { rows } = await pool.query(
+        `SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = $1 AND column_name = 'horario_semanal'`,
+        [tabla]
+      );
+      horarioListo = rows.length > 0;
+    }
+    return horarioListo;
+  };
+
   // El listado incluye la foto de perfil (pequeña) pero no las fotos del DPI,
   // que se piden aparte en GET /:id/documentos para no cargar la tabla.
   // Con la migración trae también emergencias, el resumen de documentos y el usuario vinculado.
-  const selectPersonal = (conExtras) => `
+  const selectPersonal = (conExtras, horario) => `
     SELECT pm.id, pm.nombre, pm.apellido_paterno, pm.apellido_materno,
            pm.email, pm.telefono, pm.horario_inicio, pm.horario_fin, pm.dias_disponibles, pm.estado,
+           ${horario ? 'pm.horario_semanal,' : ''}
            pm.created_at, pm.updated_at, pm.dpi, pm.foto_perfil,
            (pm.dpi_frente IS NOT NULL) AS tiene_dpi_frente,
            (pm.dpi_reverso IS NOT NULL) AS tiene_dpi_reverso,
@@ -149,7 +165,7 @@ const crearControladorPersonal = (cfg) => {
   `;
 
   const leerPersonal = async (id) => {
-    const result = await pool.query(`${selectPersonal(await migracionLista())} WHERE pm.id = $1`, [id]);
+    const result = await pool.query(`${selectPersonal(await migracionLista(), await conHorario())} WHERE pm.id = $1`, [id]);
     return result.rows[0];
   };
 
@@ -223,7 +239,7 @@ const crearControladorPersonal = (cfg) => {
     getAll: async (req, res) => {
       try {
         if (!(await disponible())) throw errorConEstado(MIGRACION_PENDIENTE, 503);
-        const result = await pool.query(`${selectPersonal(await migracionLista())} ORDER BY pm.apellido_paterno, pm.nombre`);
+        const result = await pool.query(`${selectPersonal(await migracionLista(), await conHorario())} ORDER BY pm.apellido_paterno, pm.nombre`);
         res.json({ total: result.rows.length, personal: result.rows });
       } catch (error) {
         responder(res, 'obtener el personal', error);
@@ -297,6 +313,23 @@ const crearControladorPersonal = (cfg) => {
         }
         if (datos.usuario !== undefined) columnas.user_id = datos.usuario;
 
+        // El horario por día (Agenda) se conserva mientras aquí no cambien los días ni las horas;
+        // si cambian, la persona vuelve a tener el mismo horario todos sus días laborales
+        if (await conHorario()) {
+          const actual = await pool.query(
+            `SELECT to_char(horario_inicio, 'HH24:MI') AS inicio, to_char(horario_fin, 'HH24:MI') AS fin,
+                    dias_disponibles, horario_semanal FROM ${tabla} WHERE id = $1`,
+            [id]
+          );
+          const fila = actual.rows[0];
+          if (fila?.horario_semanal) {
+            const mismosDias = [...(fila.dias_disponibles || [])].sort().join() === [...datos.dias].sort().join();
+            const mismasHoras = fila.inicio === String(columnas.horario_inicio).slice(0, 5)
+              && fila.fin === String(columnas.horario_fin).slice(0, 5);
+            if (!mismosDias || !mismasHoras) columnas.horario_semanal = null;
+          }
+        }
+
         const nombres = Object.keys(columnas);
         const result = await pool.query(
           `UPDATE ${tabla}
@@ -309,6 +342,33 @@ const crearControladorPersonal = (cfg) => {
         res.json({ personal: await leerPersonal(id) });
       } catch (error) {
         responder(res, 'guardar', error);
+      }
+    },
+
+    // PUT /:id/horario { horario_semanal } - horario de atención por día, desde la Agenda.
+    // horario_semanal: null quita el horario por día (vuelve al mismo horario todos los días).
+    setHorario: async (req, res) => {
+      try {
+        if (!(await conHorario())) throw errorConEstado('Falta preparar la base de datos del horario por día (npm run migrate:horario-semanal).', 503);
+        const { id } = req.params;
+        let result;
+        if (req.body.horario_semanal === null) {
+          result = await pool.query(
+            `UPDATE ${tabla} SET horario_semanal = NULL, updated_at = NOW() WHERE id = $1 RETURNING id`, [id]);
+        } else {
+          const horario = horarioSemanal.normalizar(req.body.horario_semanal);
+          const { dias, inicio, fin } = horarioSemanal.resumen(horario);
+          result = await pool.query(
+            `UPDATE ${tabla}
+             SET horario_semanal = $2::jsonb, dias_disponibles = $3, horario_inicio = $4, horario_fin = $5, updated_at = NOW()
+             WHERE id = $1 RETURNING id`,
+            [id, JSON.stringify(horario), dias, inicio, fin]
+          );
+        }
+        if (result.rowCount === 0) return res.status(404).json({ error: noEncontrado });
+        res.json({ personal: await leerPersonal(id) });
+      } catch (error) {
+        responder(res, 'guardar el horario', error);
       }
     },
 

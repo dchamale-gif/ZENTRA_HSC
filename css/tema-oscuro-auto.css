@@ -513,6 +513,28 @@
     background: rgba(223, 163, 32, 0.16);
 }
 
+:root[data-theme="dark"] .horario-resumen-dia {
+    background: #171c23;
+    border: 1px solid rgba(85, 125, 170, 0.35);
+}
+
+:root[data-theme="dark"] .horario-resumen-dia strong {
+    color: #97b2cc;
+}
+
+:root[data-theme="dark"] .horario-resumen-dia.libre {
+    background: #1d232b;
+}
+
+:root[data-theme="dark"] .horario-dia {
+    border: 1px solid rgba(85, 125, 170, 0.35);
+    background: #171c23;
+}
+
+:root[data-theme="dark"] .horario-dia.libre {
+    background: #1d232b;
+}
+
 /* ---------- css/tema-botengine.css ---------- */
 
 :root[data-theme="dark"] .btn-logout:hover {
@@ -786,4 +808,10 @@
 :root[data-theme="dark"] [style*="; color: #c0392b"],
 :root[data-theme="dark"] [style*=";color: #c0392b"] {
     color: #e1837a !important;
+}
+
+:root[data-theme="dark"] [style^="color:#b91c1c"],
+:root[data-theme="dark"] [style*="; color:#b91c1c"],
+:root[data-theme="dark"] [style*=";color:#b91c1c"] {
+    color: #ea7171 !important;
 }
