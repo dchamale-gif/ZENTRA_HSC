@@ -78,6 +78,8 @@ const VentasModule = {
                 precio: Number(articulo.precio_unitario ?? 0),
                 stock: Number(articulo.cantidad_disponible ?? 0),
                 manejaInventario: articulo.maneja_inventario !== false,
+                especialidadId: articulo.especialidad_id ?? null,
+                activo: articulo.activo !== false,
                 seccion: articulo.categoria || articulo.seccion || '',
                 familia: articulo.familia || '',
                 subfamilia: articulo.subfamilia || ''

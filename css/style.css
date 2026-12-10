@@ -12191,3 +12191,114 @@ body.chat-abierto {
     .horario-resumen { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .horario-dia { grid-template-columns: 1fr; }
 }
+
+/* ============================================
+   INGRESO HOSPITALARIO
+   ============================================ */
+.ing-paciente { margin: 0 0 8px; font-size: 15px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ing-origen,
+.hc2-hospitalizado,
+.cita-ingresada {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--primary-soft, #eaf1fe);
+    color: var(--primary-color);
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.cita-ingresada { margin-left: 6px; padding: 2px 8px; font-size: 12px; }
+.ing-aviso {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm, 8px);
+    background: var(--bg-light, #f5f7fa);
+    color: var(--text-gray, #52606d);
+    font-size: 13px;
+    line-height: 1.45;
+}
+.hc2-ingreso {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin-bottom: 14px;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm, 8px);
+    background: var(--primary-soft, #eaf1fe);
+    color: var(--primary-color);
+    font-size: 14px;
+}
+.hc2-ingreso { flex-wrap: nowrap; align-items: flex-start; }
+.hc2-ingreso > i { margin-top: 3px; }
+.hc2-ingreso > span { flex: 1; min-width: 0; }
+.hc2-ingreso.alta { background: var(--bg-light, #f5f7fa); color: var(--text-gray, #52606d); }
+.hc2-ingreso:has(.hc2-ingreso-nota) { flex-wrap: wrap; }
+.hc2-ingreso > .hc2-ingreso-nota { flex: 0 0 100%; padding-left: 24px; }
+.hc2-ingreso-nota { color: var(--warning-color, #a15c07); font-weight: 600; font-size: 13px; }
+.cama-acciones { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* ---------- Agenda: cancelación con motivo ---------- */
+.cita-motivo-cancelacion {
+    margin: 6px 0 0;
+    padding: 6px 10px;
+    border-left: 3px solid var(--danger-color);
+    border-radius: 4px;
+    background: rgba(220, 53, 69, 0.08);
+    color: var(--text-dark, #333);
+    font-size: 13px;
+}
+.cita-motivo-cancelacion i { color: var(--danger-color); margin-right: 4px; }
+.cita-motivo-cancelacion small { color: var(--text-gray, #666); }
+.cita-cancelar fieldset { margin: 12px 0; padding: 0; border: 0; }
+.cita-cancelar legend { margin-bottom: 8px; font-weight: 600; }
+.cita-cancelar fieldset label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+.cita-cancelar fieldset label:hover { background: rgba(0, 0, 0, 0.04); }
+.cita-cancelar fieldset input { margin: 0; }
+
+/* ---------- Ficha del paciente: pestaña Citas ---------- */
+.ficha-citas-cargando { padding: 16px 0; color: var(--text-gray); }
+.ficha-citas-tabla td { vertical-align: top; }
+.ficha-citas-tabla td:nth-child(1),
+.ficha-citas-tabla td:nth-child(2) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ficha-cita-proxima td { background: rgba(37, 99, 235, 0.05); }
+.ficha-cita-etiqueta {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #dbeafe;
+    color: #1e40af;
+    font-size: 11px;
+    font-weight: 600;
+}
+.ficha-cita-estado {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.fce-pendiente { background: #fef3c7; color: #92400e; }
+.fce-confirmada { background: #dbeafe; color: #1e40af; }
+.fce-atendida { background: #dcfce7; color: #166534; }
+.fce-cancelada { background: #fee2e2; color: #991b1b; }
+.ficha-cita-detalle span { display: block; font-size: 13px; }
+.ficha-cita-detalle span + span { margin-top: 2px; }
+.ficha-cita-motivo { color: #991b1b; }
+.ficha-cita-motivo small { color: var(--text-gray); }
+.ficha-cita-nota { color: var(--text-gray); }
+.ficha-cita-pendiente { color: #92400e; }
+.ficha-cita-vacio { color: var(--text-gray); }

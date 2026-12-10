@@ -9,7 +9,35 @@ const ARTICLE_COLUMNS = `
 `;
 
 // Con la migración de existencia por concepto, cada artículo dice si maneja existencia (stock)
-const columnas = async () => `${ARTICLE_COLUMNS}${(await inventarioArticulos.columnaStock()) ? ', maneja_inventario' : ''}`;
+// Con migrate:agenda-especialidades, cada concepto puede ligarse a una especialidad (consultas, informes…)
+let especialidadLista = false;
+const columnaEspecialidad = async () => {
+  if (!especialidadLista) {
+    const { rows } = await pool.query(`SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'codigos_articulos' AND column_name = 'especialidad_id'`);
+    especialidadLista = rows.length > 0;
+  }
+  return especialidadLista;
+};
+// undefined = el formulario no la manda (no se toca); null = sin especialidad
+const leerEspecialidad = (body) => {
+  if (!Object.prototype.hasOwnProperty.call(body, 'especialidad_id')) return undefined;
+  const id = Number(body.especialidad_id);
+  return Number.isInteger(id) && id > 0 ? id : null;
+};
+const guardarEspecialidad = async (client, id, body, fila) => {
+  const especialidad = leerEspecialidad(body);
+  if (especialidad === undefined || !(await columnaEspecialidad())) return;
+  try {
+    await client.query('UPDATE codigos_articulos SET especialidad_id = $1 WHERE id = $2', [especialidad, id]);
+  } catch (error) {
+    if (error.code === '23503') throw Object.assign(new Error('La especialidad elegida no existe'), { status: 400 });
+    throw error;
+  }
+  if (fila) fila.especialidad_id = especialidad;
+};
+
+const columnas = async () => `${ARTICLE_COLUMNS}${(await inventarioArticulos.columnaStock()) ? ', maneja_inventario' : ''}${(await columnaEspecialidad()) ? ', especialidad_id' : ''}`;
 const aBooleano = (valor) => (valor === undefined || valor === null || valor === '' ? null : valor === true || valor === 'true');
 
 const getNextCodigo = async (databaseClient) => {
@@ -201,6 +229,7 @@ const createArticulo = async (req, res) => {
        RETURNING ${await columnas()}`,
       requiresManualId ? [generatedId, ...values] : values
     );
+    await guardarEspecialidad(client, result.rows[0].id, req.body, result.rows[0]);
     // La existencia inicial entra por el kárdex
     const inicial = Number(cantidad_disponible ?? 0);
     if (!Number.isInteger(inicial) || inicial < 0) {
@@ -301,6 +330,7 @@ const updateArticulo = async (req, res) => {
        precio_unitario, precio_costo, unidad_medida,
        codigo_barras, codigo_alternativo, descripcion2, tipo, activo, id]
     );
+    await guardarEspecialidad(client, id, req.body, result.rows[0]);
     await client.query('COMMIT');
 
     res.status(200).json({

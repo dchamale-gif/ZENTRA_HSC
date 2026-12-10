@@ -83,6 +83,7 @@ const CodigosArticulosModule = {
             cantidadDisponible: Number(articulo.cantidad_disponible) || 0,
             // Sin el dato (antes de la migración) todo concepto maneja existencia
             manejaInventario: articulo.maneja_inventario !== false,
+            especialidadId: articulo.especialidad_id ?? null,
             unidadMedida: articulo.unidad_medida || '',
             codigoAlternativo: articulo.codigo_alternativo || '',
             tipo: articulo.tipo || 'producto',
@@ -531,8 +532,11 @@ const CodigosArticulosModule = {
             document.getElementById('articuloEstado').value = articulo.estado;
             document.getElementById('articuloDescripcion').value = articulo.descripcion || '';
             document.getElementById('articuloManejaInventario').checked = articulo.manejaInventario !== false;
+            await this.cargarEspecialidades();
+            document.getElementById('articuloEspecialidad').value = articulo.especialidadId ? String(articulo.especialidadId) : '';
         } else {
             document.getElementById('articuloManejaInventario').checked = true;
+            this.cargarEspecialidades().then(() => { document.getElementById('articuloEspecialidad').value = ''; });
             this.renderFamiliasForModal();
             document.getElementById('codigoVenta').value = 'Cargando...';
         }
@@ -543,6 +547,24 @@ const CodigosArticulosModule = {
 
         if (!articulo) {
             await this.loadNextCodigo();
+        }
+    },
+
+    // Especialidades médicas para ligar el concepto (se cargan una vez)
+    async cargarEspecialidades() {
+        const select = document.getElementById('articuloEspecialidad');
+        if (!select || this.state.especialidades) return;
+        try {
+            const respuesta = await fetch(`${authManager.apiBaseUrl.replace(/\/$/, '')}/api/personal-medico/especialidades`, {
+                headers: { Authorization: `Bearer ${authManager.getToken()}` }
+            });
+            const datos = await respuesta.json();
+            if (!respuesta.ok) throw new Error(datos.error || `Error ${respuesta.status}`);
+            this.state.especialidades = datos.especialidades || [];
+            select.innerHTML = '<option value="">Ninguna</option>' + this.state.especialidades
+                .map(e => `<option value="${e.id}">${escapeHtml(e.nombre)}</option>`).join('');
+        } catch (error) {
+            console.warn('No se pudieron cargar las especialidades:', error);
         }
     },
 
@@ -661,6 +683,7 @@ const CodigosArticulosModule = {
                 // Un concepto sin existencia no manda cantidad (no se registra ningún ajuste)
                 cantidad_disponible: manejaInventario ? cantidad : undefined,
                 maneja_inventario: manejaInventario,
+                especialidad_id: Number(document.getElementById('articuloEspecialidad')?.value) || null,
                 unidad_medida: unidadMedida || null,
                 codigo_barras: codigoCompra || null,
                 codigo_alternativo: this.state.selectedArticulo?.codigoAlternativo || null,

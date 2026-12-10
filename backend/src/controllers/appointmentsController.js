@@ -7,11 +7,26 @@ const { generateId } = require('../utils/helpers');
 
 // Nombre y especialidad del doctor: primero el personal médico ligado a la cita,
 // luego el usuario que la registró (citas antiguas).
-const DOCTOR_JOINS = `
+// Especialidad de la cita: la que se eligió al agendar (si ya corrió migrate:agenda-especialidades) o la del médico
+const doctorJoins = (conEspecialidad) => `
     LEFT JOIN personal_medico pm ON hc.personal_medico_id = pm.id
-    LEFT JOIN especialidades_medicas em ON pm.especialidad_id = em.id
+    LEFT JOIN especialidades_medicas em ON em.id = ${conEspecialidad ? 'COALESCE(hc.especialidad_id, pm.especialidad_id)' : 'pm.especialidad_id'}
     LEFT JOIN users u ON hc.doctor_id = u.id
 `;
+
+// ¿Ya corrió npm run migrate:agenda-especialidades (cancelar con motivo, especialidad de la cita)?
+let agendaLista = false;
+const migracionAgenda = async () => {
+    if (!agendaLista) {
+        const r = await db.query(`SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'historia_clinica' AND column_name = 'motivo_cancelacion'`);
+        agendaLista = r.rows.length > 0;
+    }
+    return agendaLista;
+};
+
+const nombreUsuario = (req) => `${req.user?.nombre || ''} ${req.user?.apellido || ''}`.trim() || req.user?.email || '';
+const ESTADOS_CANCELABLES = ['pendiente', 'confirmada', 'activo'];
 const DOCTOR_NOMBRE = `COALESCE(NULLIF(TRIM(CONCAT_WS(' ', pm.nombre, pm.apellido_paterno, pm.apellido_materno)), ''), u.nombre)`;
 
 // ¿Ya corrió la migración de salida y cobro (npm run migrate:cita-cobro)? Se consulta hasta que esté.
@@ -23,6 +38,17 @@ const migracionCobro = async () => {
         cobroListo = r.rows.length > 0;
     }
     return cobroListo;
+};
+
+// ¿Ya corrió npm run migrate:ingreso-hospitalario (hospitalizaciones.cita_id)? Se consulta hasta que esté.
+let ingresoListo = false;
+const migracionIngreso = async () => {
+    if (!ingresoListo) {
+        const r = await db.query(`SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'hospitalizaciones' AND column_name = 'cita_id'`);
+        ingresoListo = r.rows.length > 0;
+    }
+    return ingresoListo;
 };
 
 const aEnteroOpcional = (valor) => {
@@ -37,7 +63,7 @@ class AppointmentsController {
      */
     async getAllAppointments(req, res) {
         try {
-            const { desde, hasta, doctor_id, personal_medico_id, estado } = req.query;
+            const { desde, hasta, doctor_id, personal_medico_id, estado, paciente_id } = req.query;
             const values = [];
             const conditions = ["hc.estado <> 'eliminada'"];
 
@@ -51,20 +77,29 @@ class AppointmentsController {
             if (doctor_id) addCondition('hc.doctor_id = ?', doctor_id);
             if (personal_medico_id) addCondition('hc.personal_medico_id = ?', personal_medico_id);
             if (estado) addCondition('LOWER(hc.estado) = LOWER(?)', estado);
+            // Historial de citas en la ficha del paciente
+            if (paciente_id) addCondition('hc.paciente_id = ?', paciente_id);
 
             // Salida y cobro de la consulta (si ya corrió su migración)
             const cobro = await migracionCobro();
+            // Ingreso a hospitalización hecho desde la cita (si ya corrió su migración)
+            const ingreso = await migracionIngreso();
+            const agenda = await migracionAgenda();
             const result = await db.query(`
                 SELECT hc.id, hc.paciente_id, hc.doctor_id, hc.personal_medico_id, hc.fecha, hc.hora,
                     hc.diagnostico, hc.tratamiento, hc.observaciones, hc.estado,
                     ${cobro ? 'hc.fecha_salida, hc.venta_id, v.numero_venta, v.total AS venta_total,' : ''}
+                    ${ingreso ? 'hosp.id AS hospitalizacion_id, hosp.estado AS hospitalizacion_estado, hosp.cama_id AS hospitalizacion_cama,' : ''}
+                    ${agenda ? 'hc.motivo_cancelacion, hc.cancelada_en, hc.cancelada_por,' : ''}
                     p.nombre AS paciente_nombre, p.apellido_paterno,
                     p.telefono, p.email, ${DOCTOR_NOMBRE} AS doctor_nombre,
-                    em.nombre AS especialidad, pm.especialidad_id
+                    em.nombre AS especialidad, em.id AS especialidad_id
                 FROM historia_clinica hc
                 JOIN pacientes p ON hc.paciente_id = p.id
-                ${DOCTOR_JOINS}
+                ${doctorJoins(agenda)}
                 ${cobro ? 'LEFT JOIN ventas v ON v.id = hc.venta_id' : ''}
+                ${ingreso ? `LEFT JOIN LATERAL (SELECT id, estado, cama_id FROM hospitalizaciones
+                    WHERE cita_id = hc.id ORDER BY fecha_entrada DESC LIMIT 1) hosp ON true` : ''}
                 WHERE ${conditions.join(' AND ')}
                 ORDER BY hc.fecha ASC, hc.hora ASC
                 LIMIT 500
@@ -82,6 +117,7 @@ class AppointmentsController {
      */
     async getTodayAppointments(req, res) {
         try {
+            const agenda = await migracionAgenda();
             const query = `
                 SELECT 
                     hc.id,
@@ -99,7 +135,7 @@ class AppointmentsController {
                     hc.estado
                 FROM historia_clinica hc
                 JOIN pacientes p ON hc.paciente_id = p.id
-                ${DOCTOR_JOINS}
+                ${doctorJoins(agenda)}
                 WHERE DATE(hc.fecha) = CURRENT_DATE
                     AND LOWER(hc.estado) NOT IN ('cancelada', 'eliminada')
                 ORDER BY hc.hora ASC
@@ -270,20 +306,25 @@ class AppointmentsController {
                 return res.status(409).json({ success: false, message: 'El horario ya está reservado para este doctor' });
             }
 
+            const especialidad_id = aEnteroOpcional(req.body.especialidad_id);
+            if (Number.isNaN(especialidad_id)) {
+                return res.status(400).json({ success: false, message: 'La especialidad no es válida' });
+            }
+            const agenda = await migracionAgenda();
             const cita_id = generateId('CIT');
             
             const query = `
                 INSERT INTO historia_clinica (
                     id, paciente_id, doctor_id, personal_medico_id, fecha, hora,
-                    diagnostico, tratamiento, observaciones, estado
+                    diagnostico, tratamiento, observaciones, estado${agenda ? ', especialidad_id' : ''}
                 )
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pendiente')
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pendiente'${agenda ? ', $10' : ''})
                 RETURNING *
             `;
 
             const result = await db.query(query, [
                 cita_id, paciente_id, doctor_id, personal_medico_id, fecha, hora,
-                diagnostico, tratamiento, observaciones
+                diagnostico, tratamiento, observaciones, ...(agenda ? [especialidad_id] : [])
             ]);
 
             res.status(201).json({
@@ -310,8 +351,14 @@ class AppointmentsController {
             const { paciente_id, fecha, hora, diagnostico, tratamiento, observaciones, estado } = req.body;
             const doctor_id = aEnteroOpcional(req.body.doctor_id);
             const personal_medico_id = aEnteroOpcional(req.body.personal_medico_id);
-            if (Number.isNaN(doctor_id) || Number.isNaN(personal_medico_id)) {
+            const especialidad_id = aEnteroOpcional(req.body.especialidad_id);
+            if (Number.isNaN(doctor_id) || Number.isNaN(personal_medico_id) || Number.isNaN(especialidad_id)) {
                 return res.status(400).json({ success: false, message: 'El doctor seleccionado no es válido' });
+            }
+            const agenda = await migracionAgenda();
+            // Cancelar pide motivo: va por POST /:id/cancelar
+            if (agenda && ['cancelada', 'eliminada'].includes(String(estado || '').toLowerCase())) {
+                return res.status(400).json({ success: false, message: 'Para cancelar la cita indique el motivo' });
             }
 
             const currentResult = await db.query('SELECT * FROM historia_clinica WHERE id = $1', [id]);
@@ -346,6 +393,7 @@ class AppointmentsController {
                     observaciones = COALESCE($7, observaciones),
                     estado = COALESCE($8, estado),
                     personal_medico_id = COALESCE($9, personal_medico_id),
+                    ${agenda ? 'especialidad_id = COALESCE($11, especialidad_id),' : ''}
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = $10
                 RETURNING *
@@ -353,7 +401,8 @@ class AppointmentsController {
 
             const result = await db.query(query, [
                 paciente_id, doctor_id, fecha, hora,
-                diagnostico, tratamiento, observaciones, estado, personal_medico_id, id
+                diagnostico, tratamiento, observaciones, estado, personal_medico_id, id,
+                ...(agenda ? [especialidad_id] : [])
             ]);
 
             res.json({
@@ -392,6 +441,41 @@ class AppointmentsController {
         } catch (error) {
             console.error('Error en darSalida:', error);
             res.status(500).json({ success: false, message: 'Error al dar salida', error: error.message });
+        }
+    }
+
+    /**
+     * Cancelar con motivo ("Paciente no vino", "Reprogramada"...). La cita no se borra:
+     * queda cancelada con quién y cuándo. Una cita ya atendida no se cancela.
+     */
+    async cancelarCita(req, res) {
+        try {
+            if (!(await migracionAgenda())) {
+                return res.status(503).json({ success: false, message: 'Falta preparar la base de datos de la agenda (npm run migrate:agenda-especialidades).' });
+            }
+            const motivo = String(req.body.motivo || '').trim().slice(0, 500);
+            if (!motivo) return res.status(400).json({ success: false, message: 'Indique el motivo de la cancelación' });
+
+            const result = await db.query(`
+                UPDATE historia_clinica
+                SET estado = 'cancelada', motivo_cancelacion = $2, cancelada_en = CURRENT_TIMESTAMP,
+                    cancelada_por = $3, updated_at = CURRENT_TIMESTAMP
+                WHERE id = $1 AND LOWER(estado) = ANY($4::text[])
+                RETURNING id, estado, motivo_cancelacion, cancelada_en, cancelada_por
+            `, [req.params.id, motivo, nombreUsuario(req), ESTADOS_CANCELABLES]);
+            if (!result.rowCount) {
+                const actual = await db.query('SELECT estado FROM historia_clinica WHERE id = $1', [req.params.id]);
+                if (!actual.rowCount) return res.status(404).json({ success: false, message: 'Cita no encontrada' });
+                const estado = String(actual.rows[0].estado).toLowerCase();
+                return res.status(409).json({
+                    success: false,
+                    message: estado === 'cancelada' ? 'La cita ya estaba cancelada' : 'La cita ya fue atendida; no se puede cancelar'
+                });
+            }
+            res.json({ success: true, message: 'Cita cancelada', data: result.rows[0] });
+        } catch (error) {
+            console.error('Error en cancelarCita:', error);
+            res.status(500).json({ success: false, message: 'Error al cancelar la cita', error: error.message });
         }
     }
 

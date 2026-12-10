@@ -434,10 +434,12 @@ const HistoriaPanelModule = {
         try {
             const { data } = await this.api(`/resumen?${params}`);
             this.state.resumen = Object.fromEntries((data.pacientes || []).map(r => [String(r.paciente_id), r]));
+            this.state.hospitalizados = Object.fromEntries((data.hospitalizados || []).map(r => [String(r.paciente_id), r]));
             this.state.medicos = data.medicos || [];
             this.state.avisoServidor = '';
         } catch (error) {
             this.state.resumen = {};
+            this.state.hospitalizados = {};
             this.state.avisoServidor = error.message;
         }
         this.renderSelectMedicos();
@@ -501,9 +503,57 @@ const HistoriaPanelModule = {
                     <small class="hc2-paciente-ultima">
                         ${r ? `Última consulta ${this.fecha(r.ultima_fecha)}` : 'Sin historias'}
                         ${r?.tiene_abierta ? '<span class="hc2-abierta" title="Tiene una historia abierta">Abierta</span>' : ''}
+                        ${this.htmlHospitalizado(p.id)}
                     </small>
                 </button>`;
         }).join('');
+    },
+
+    // ---------- Hospitalización ----------
+    // Marca del listado: el paciente está hospitalizado ahora
+    htmlHospitalizado(pacienteId) {
+        const h = this.state.hospitalizados?.[String(pacienteId)];
+        if (!h) return '';
+        const lugar = `Hab. ${h.habitacion_numero ?? '?'} · Cama ${h.numero_cama ?? h.cama_id}`;
+        return `<span class="hc2-hospitalizado" title="Hospitalizado en ${this.e(lugar)}"><i class="fas fa-bed" aria-hidden="true"></i> ${this.e(lugar)}</span>`;
+    },
+
+    // Encabezado de la historia: a qué hospitalización pertenece
+    htmlIngreso(h) {
+        const hosp = h?.hospitalizacion;
+        if (!hosp) return '';
+        const lugar = `Hab. ${hosp.habitacion_numero ?? '?'}${hosp.habitacion_tipo ? ` (${hosp.habitacion_tipo})` : ''} · Cama ${hosp.numero_cama ?? hosp.cama_id}`;
+        const activa = hosp.estado === 'activa';
+        return `
+            <div class="hc2-ingreso${activa ? '' : ' alta'}" role="status">
+                <i class="fas fa-bed" aria-hidden="true"></i>
+                <span>
+                    <strong>${activa ? 'Hospitalizado' : 'Hospitalización con alta'}</strong> · ${this.e(lugar)}
+                    · Ingresó el ${this.fecha(hosp.fecha_entrada)}${hosp.hora_entrada ? ` a las ${this.e(hosp.hora_entrada)}` : ''}
+                    ${hosp.fecha_salida ? ` · Alta el ${this.fecha(hosp.fecha_salida)}` : ''}
+                    ${hosp.medico_tratante ? ` · Médico tratante: ${this.e(hosp.medico_tratante)}` : ''}
+                    ${hosp.cita_id ? ' · Viene de COEX' : ''}
+                </span>
+                ${!activa && h.estado === 'abierta' ? '<span class="hc2-ingreso-nota">El paciente ya tiene alta: el médico debe cerrar esta historia.</span>' : ''}
+            </div>`;
+    },
+
+    puedeIngresar() {
+        return typeof IngresoHospitalario !== 'undefined' && IngresoHospitalario.puede()
+            && !this.state.hospitalizados?.[String(this.state.pacienteId)];
+    },
+
+    async ingresar() {
+        if (!this.confirmarDescartar()) return;
+        const pacienteId = this.state.pacienteId;
+        await IngresoHospitalario.abrir({
+            pacienteId,
+            alIngresar: async () => {
+                await this.cargarResumen();
+                if (String(this.state.pacienteId) === String(pacienteId)) await this.seleccionar(pacienteId, { forzar: true });
+                else this.renderLista();
+            }
+        });
     },
 
     // ---------- Selección ----------
@@ -648,9 +698,12 @@ const HistoriaPanelModule = {
         const h = this.state.historia;
         const medico = this.esMedico();
         const hayAbierta = this.state.historias.some(x => x.estado === 'abierta');
-        const botonNueva = medico && !hayAbierta
+        const botonNueva = (medico && !hayAbierta
             ? '<button type="button" class="btn btn-primary btn-small" data-hc2="nueva"><i class="fas fa-plus" aria-hidden="true"></i> Nueva historia</button>'
-            : '';
+            : '')
+            + (this.puedeIngresar()
+                ? '<button type="button" class="btn btn-secondary btn-small" data-hc2="ingresar" title="Ingresar a hospitalización: ocupa una cama y liga esta historia al ingreso"><i class="fas fa-bed" aria-hidden="true"></i> Ingresar a hospitalización</button>'
+                : '');
 
         if (!h) {
             return `
@@ -678,6 +731,7 @@ const HistoriaPanelModule = {
                 <button type="button" class="btn btn-secondary btn-small" data-hc2="actual">Volver a la actual</button>
             </div>` : ''}
 
+            ${this.htmlIngreso(h)}
             <div class="hc2-encabezado">
                 <div>
                     <h3>Historia clínica · ${this.tipoTexto(h.tipo)} · ${this.fecha(h.fecha)}</h3>
@@ -1600,6 +1654,7 @@ const HistoriaPanelModule = {
         const accion = e.target.closest('[data-hc2]')?.dataset.hc2;
         const acciones = {
             nueva: () => this.nueva(),
+            ingresar: () => this.ingresar(),
             guardar: () => this.guardar(),
             cerrar: () => this.cerrar(),
             reabrir: () => this.reabrir(),

@@ -535,6 +535,39 @@
     background: #1d232b;
 }
 
+:root[data-theme="dark"] .ficha-cita-etiqueta {
+    background: rgba(32, 114, 223, 0.16);
+    color: #748fe7;
+}
+
+:root[data-theme="dark"] .fce-pendiente {
+    background: rgba(223, 185, 32, 0.16);
+    color: #f19f6d;
+}
+
+:root[data-theme="dark"] .fce-confirmada {
+    background: rgba(32, 114, 223, 0.16);
+    color: #748fe7;
+}
+
+:root[data-theme="dark"] .fce-atendida {
+    background: rgba(32, 223, 98, 0.16);
+    color: #9ae9b8;
+}
+
+:root[data-theme="dark"] .fce-cancelada {
+    background: rgba(223, 32, 32, 0.16);
+    color: #e77474;
+}
+
+:root[data-theme="dark"] .ficha-cita-motivo {
+    color: #e77474;
+}
+
+:root[data-theme="dark"] .ficha-cita-pendiente {
+    color: #f19f6d;
+}
+
 /* ---------- css/tema-botengine.css ---------- */
 
 :root[data-theme="dark"] .btn-logout:hover {

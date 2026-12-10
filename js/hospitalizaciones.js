@@ -254,10 +254,8 @@ const HospitalizacionesModule = {
     // Abrir modal para la razón del traslado
     openModalTraslado(hospId, pacienteId, camaOrigen, camaDestino) {
         const hosp = this.state.hospitalizaciones.find(h => h.id === hospId);
-        const paciente = this.state.pacientes.find(p => String(p.id) === String(pacienteId));
-
-        if (!hosp || !paciente) {
-            console.error('❌ No se encontró hospitalización o paciente');
+        if (!hosp) {
+            console.error('❌ No se encontró la hospitalización');
             return;
         }
 
@@ -276,7 +274,7 @@ const HospitalizacionesModule = {
                     <div style="display: grid; gap: 15px;">
                         <div style="background: #f5f5f5; padding: 15px; border-radius: 5px;">
                             <strong>Paciente</strong><br>
-                            <p style="margin: 5px 0;">${paciente.nombre} ${paciente.apellido}</p>
+                            <p style="margin: 5px 0;">${this.e(this.nombrePaciente(hosp))}</p>
                         </div>
                         <div style="display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center;">
                             <div style="background: #fff3cd; padding: 10px; border-radius: 5px; text-align: center;">
@@ -410,23 +408,28 @@ const HospitalizacionesModule = {
         for (let i = 1; i <= habitacion.camas; i++) {
             const cama = `${habitacion.id}-${i}`;
             const hospitalizacion = hospitalizacionesEnHabitacion.find(h => h.cama === cama);
-            const paciente = this.state.pacientes.find(p => p.id === hospitalizacion?.pacienteId);
 
-            if (hospitalizacion && paciente) {
+            if (hospitalizacion) {
+                const e = (v) => this.e(v);
                 html += `
-                    <div class="cama-ocupada" draggable="true" data-hosp-id="${hospitalizacion.id}" data-paciente-id="${paciente.id}" data-cama-origen="${cama}">
+                    <div class="cama-ocupada" draggable="true" data-hosp-id="${e(hospitalizacion.id)}" data-paciente-id="${e(hospitalizacion.pacienteId)}" data-cama-origen="${cama}">
                         <div class="cama-numero">Cama ${i}</div>
                         <div class="paciente-info">
-                            <strong>${paciente.nombre} ${paciente.apellido}</strong>
-                            <small>${paciente.cedula}</small>
+                            <strong>${e(this.nombrePaciente(hospitalizacion))}</strong>
+                            ${hospitalizacion.medico && hospitalizacion.medico !== 'Sin asignar' ? `<small><i class="fas fa-user-md" aria-hidden="true"></i> ${e(hospitalizacion.medico)}</small>` : ''}
                         </div>
-                        ${hospitalizacion.diagnostico ? `<div class="diagnostico-badge">${hospitalizacion.diagnostico}</div>` : ''}
+                        ${hospitalizacion.diagnostico || hospitalizacion.motivo ? `<div class="diagnostico-badge">${e(hospitalizacion.diagnostico || hospitalizacion.motivo)}</div>` : ''}
                         <div class="dias-internacion">
                             <small>Desde: ${this.formatDate(hospitalizacion.fechaIngreso)}</small>
                         </div>
-                        <button class="btn btn-sm btn-danger" onclick="HospitalizacionesModule.darDeAlta('${hospitalizacion.id}')">
-                            <i class="fas fa-sign-out-alt"></i> Alta
-                        </button>
+                        <div class="cama-acciones">
+                            <button class="btn btn-sm btn-secondary" onclick="HospitalizacionesModule.verHistoria('${e(hospitalizacion.pacienteId)}')" title="Historia clínica del ingreso">
+                                <i class="fas fa-notes-medical" aria-hidden="true"></i> HC
+                            </button>
+                            <button class="btn btn-sm btn-danger" onclick="HospitalizacionesModule.darDeAlta('${e(hospitalizacion.id)}')">
+                                <i class="fas fa-sign-out-alt"></i> Alta
+                            </button>
+                        </div>
                     </div>
                 `;
             } else {
@@ -471,7 +474,7 @@ const HospitalizacionesModule = {
                 <thead>
                     <tr>
                         <th>Paciente</th>
-                        <th>Cédula</th>
+                        <th>DPI</th>
                         <th>Habitación</th>
                         <th>Cama</th>
                         <th>Diagnóstico</th>
@@ -494,25 +497,28 @@ const HospitalizacionesModule = {
             `;
         } else {
             hospitalizados.forEach(hosp => {
-                const paciente = this.state.pacientes.find(p => p.id === hosp.pacienteId);
-                if (paciente) {
+                {
+                    const e = (v) => this.e(v);
                     const dias = this.calcularDiasInternacion(hosp.fechaIngreso);
-                    const habNumero = hosp.habitacion.split('-')[1];
-                    const cama = hosp.cama.split('-')[2];
+                    const habNumero = hosp.habitacionNumero ?? String(hosp.habitacion || '').split('-')[1];
+                    const cama = hosp.camaNumero ?? String(hosp.cama || '').split('-')[2];
 
                     html += `
                         <tr>
-                            <td><strong>${paciente.nombre} ${paciente.apellido}</strong></td>
-                            <td>${paciente.cedula}</td>
-                            <td>Hab. ${habNumero}</td>
-                            <td>Cama ${cama}</td>
-                            <td>${hosp.diagnostico}</td>
+                            <td><strong>${e(this.nombrePaciente(hosp))}</strong>${hosp.medico && hosp.medico !== 'Sin asignar' ? `<br><small>${e(hosp.medico)}</small>` : ''}</td>
+                            <td>${e(hosp.pacienteDpi || this.pacienteLocal(hosp)?.dpi || '')}</td>
+                            <td>Hab. ${e(habNumero)}${hosp.habitacionTipo ? `<br><small>${e(hosp.habitacionTipo)}</small>` : ''}</td>
+                            <td>Cama ${e(cama)}</td>
+                            <td>${e(hosp.diagnostico || hosp.motivo || '')}</td>
                             <td>${this.formatDate(hosp.fechaIngreso)}</td>
                             <td><strong>${dias}</strong></td>
                             <td><span class="badge badge-success">${hosp.estado === 'activa' ? 'Hospitalizado' : 'Alta'}</span></td>
                             <td class="actions">
                                 <button class="btn-icon btn-view" onclick="HospitalizacionesModule.verDetalles('${hosp.id}')" title="Ver detalles">
                                     <i class="fas fa-eye"></i>
+                                </button>
+                                <button class="btn-icon" onclick="HospitalizacionesModule.verHistoria('${e(hosp.pacienteId)}')" title="Historia clínica del ingreso" aria-label="Historia clínica">
+                                    <i class="fas fa-notes-medical"></i>
                                 </button>
                                 ${hosp.estado === 'activa' ? `
                                 <button class="btn-icon btn-delete" onclick="HospitalizacionesModule.darDeAlta('${hosp.id}')" title="Dar de alta">
@@ -537,19 +543,56 @@ const HospitalizacionesModule = {
         container.innerHTML = html;
     },
 
+    e(valor) {
+        return typeof escapeHtml === 'function' ? escapeHtml(valor ?? '') : String(valor ?? '');
+    },
+
+    pacienteLocal(hosp) {
+        const lista = (typeof PacientesModule !== 'undefined' && PacientesModule.state?.pacientes?.length) ? PacientesModule.state.pacientes : this.state.pacientes;
+        return lista.find(p => String(p.id) === String(hosp.pacienteId));
+    },
+
+    nombrePaciente(hosp) {
+        if (hosp.paciente) return hosp.paciente;
+        const p = this.pacienteLocal(hosp);
+        return p ? [p.nombre, p.apellidoPaterno || p.apellido_paterno, p.apellidoMaterno || p.apellido_materno].filter(Boolean).join(' ') : 'Paciente';
+    },
+
+    // Abre la historia clínica del paciente (la del ingreso es su historia abierta)
+    verHistoria(pacienteId) {
+        const p = this.pacienteLocal({ pacienteId });
+        if (!p || typeof PacienteAccionesModule === 'undefined') {
+            this.showNotification('No se encontró el paciente para abrir su historia clínica', 'error');
+            return;
+        }
+        document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
+        PacienteAccionesModule.abrirHistoria(p);
+    },
+
     // Calcular días de internación
     calcularDiasInternacion(fechaIngreso) {
         const hoy = new Date();
-        const fechaIng = new Date(fechaIngreso);
+        hoy.setHours(0, 0, 0, 0);
+        const fechaIng = this.fechaLocal(fechaIngreso);
         const diferencia = hoy - fechaIng;
         const dias = Math.floor(diferencia / (1000 * 60 * 60 * 24));
         return dias < 0 ? 0 : dias;
     },
 
     // Formatear fecha
+    // 'YYYY-MM-DD' como fecha local (new Date('YYYY-MM-DD') es UTC y en Guatemala cae el día anterior)
+    fechaLocal(valor) {
+        const texto = String(valor || '');
+        if (/^\d{4}-\d{2}-\d{2}$/.test(texto.slice(0, 10)) && texto.length <= 10) {
+            const [y, m, d] = texto.split('-').map(Number);
+            return new Date(y, m - 1, d);
+        }
+        return new Date(valor);
+    },
+
     formatDate(dateString) {
         if (!dateString) return '';
-        const date = new Date(dateString);
+        const date = this.fechaLocal(dateString);
         return date.toLocaleDateString('es-GT', { 
             year: 'numeric', 
             month: '2-digit', 
@@ -716,6 +759,14 @@ const HospitalizacionesModule = {
                             </label>
                             <button class="btn btn-sm btn-secondary" onclick="HospitalizacionesModule.limpiarFiltrosHosp()" style="width: 100%; padding: 10px;">Limpiar Filtros</button>
                         </div>
+
+                        ${typeof PacienteRapido !== 'undefined' ? `
+                        <div>
+                            <span style="display: block; font-weight: bold; font-size: 12px; margin-bottom: 8px;">¿No está registrado?</span>
+                            <button type="button" class="btn btn-sm btn-primary" onclick="HospitalizacionesModule.pacienteNuevo()" style="width: 100%; padding: 10px;">
+                                <i class="fas fa-user-plus" aria-hidden="true"></i> Registrar paciente nuevo
+                            </button>
+                        </div>` : ''}
                     </div>
 
                     <!-- Tabla de Pacientes -->
@@ -743,6 +794,17 @@ const HospitalizacionesModule = {
         `;
         document.body.appendChild(modal);
         this.cargarPacientesHosp();
+    },
+
+    // Paciente que llega directo a hospitalización: se registra con código INT y sigue al ingreso
+    pacienteNuevo() {
+        const cama = this.camaTemporalSeleccionada;
+        const texto = document.getElementById('busquedaPacienteHosp')?.value || '';
+        const seguir = (p) => {
+            document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
+            this.openDatosHospitalizacion(p.id, cama);
+        };
+        PacienteRapido.abrir({ texto, origen: 'INT', alCrear: seguir, alElegir: seguir });
     },
 
     cargarPacientesHosp() {
@@ -918,193 +980,10 @@ const HospitalizacionesModule = {
         return html;
     },
 
-    // Abrir modal final para datos de hospitalización
+    // Datos del ingreso: el mismo formulario que se usa desde la Agenda y la historia clínica
     openDatosHospitalizacion(pacienteId, camaId) {
-        // Convertir pacienteId a número para coincidencia correcta
-        const pacienteIdKey = String(pacienteId);
-        
-        // Validar que tenemos pacientes
-        if (!this.state.pacientes || this.state.pacientes.length === 0) {
-            console.warn('⚠️ No hay pacientes cargados en hospitalizaciones');
-            // Intentar cargar desde PacientesModule
-            if (typeof PacientesModule !== 'undefined' && PacientesModule.state?.pacientes?.length > 0) {
-                this.state.pacientes = PacientesModule.state.pacientes;
-                console.log('✅ Pacientes recarguados desde PacientesModule');
-            } else {
-                alert('❌ No se encontraron datos de pacientes');
-                return;
-            }
-        }
-        
-        const paciente = this.state.pacientes.find(p => String(p.id) === pacienteIdKey);
-        
-        if (!paciente) {
-            console.error('❌ Paciente no encontrado con ID:', pacienteIdKey);
-            console.log('📋 Pacientes disponibles:', this.state.pacientes.map(p => ({id: p.id, nombre: p.nombre})));
-            alert('❌ No se encontró el paciente');
-            return;
-        }
-
-        const habInfo = camaId.split('-');
-        const piso = habInfo[0];
-        const habitacion = habInfo[1];
-        const cama = habInfo[2];
-
-        // Obtener diagnóstico previo si existe en la historia clínica
-        let diagnosticoPrevio = '';
-        if (window.HistoriaClinicaModule && window.HistoriaClinicaModule.state) {
-            const historia = window.HistoriaClinicaModule.state.historiasClinicas?.find(h => String(h.pacienteId) === pacienteIdKey);
-            if (historia && historia.prescripciones && historia.prescripciones.length > 0) {
-                // Obtener el diagnóstico de la prescripción más reciente
-                const ultimaPrescripcion = historia.prescripciones[historia.prescripciones.length - 1];
-                diagnosticoPrevio = ultimaPrescripcion.diagnostico || '';
-            }
-        }
-
-        // Cerrar modales anteriores
         document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
-
-        // Crear modal
-        const modal = document.createElement('div');
-        modal.className = 'modal-overlay';
-        const apellido = paciente.apellido || `${paciente.apellido_paterno || ''} ${paciente.apellido_materno || ''}`.trim();
-        modal.innerHTML = `
-            <div class="modal-dialog dialogo-sm">
-                <div class="modal-header">
-                    <h2><i class="fas fa-hospital-user"></i> Registrar Hospitalización</h2>
-                    <button class="close-btn" onclick="this.closest('.modal-overlay').remove()">&times;</button>
-                </div>
-                <div class="modal-body">
-                    <form id="hospForm">
-                        <div class="form-group">
-                            <label><strong>Paciente</strong></label>
-                            <input type="text" class="form-input" value="${paciente.nombre} ${apellido}" readonly>
-                        </div>
-                        <div class="form-group">
-                            <label><strong>Ubicación</strong></label>
-                            <input type="text" class="form-input" value="Piso ${piso}, Habitación ${habitacion}, Cama ${cama}" readonly>
-                        </div>
-                        <div class="form-group">
-                            <label>Diagnóstico</label>
-                            <textarea id="hospDiagnostico" class="form-input" placeholder="Diagnóstico médico (opcional)">${diagnosticoPrevio}</textarea>
-                        </div>
-                        <div class="form-group">
-                            <label>Observaciones</label>
-                            <textarea id="hospObservaciones" class="form-input" placeholder="Observaciones adicionales..." rows="3"></textarea>
-                        </div>
-                        <div style="display: flex; gap: 10px; margin-top: 20px;">
-                            <button type="button" class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
-                            <button type="button" class="btn btn-primary" onclick="HospitalizacionesModule.confirmarHospitalizacion('${pacienteId}', '${camaId}')">
-                                <i class="fas fa-check"></i> Confirmar Ingreso
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        `;
-        document.body.appendChild(modal);
-    },
-
-    // Confirmar hospitalización CON VALIDACIONES MEJORADAS
-    async confirmarHospitalizacion(pacienteId, camaId) {
-        const diagnostico = document.getElementById('hospDiagnostico')?.value?.trim();
-        const observaciones = document.getElementById('hospObservaciones')?.value?.trim();
-
-        // Validar que la cama existe
-        if (!camaId || typeof camaId !== 'string' || !camaId.includes('-')) {
-            alert('❌ Cama inválida');
-            return;
-        }
-
-        // Validar que el paciente existe (convertir a número para coincidencia correcta)
-        const paciente = this.state.pacientes.find(p => String(p.id) === String(pacienteId));
-        if (!paciente) {
-            alert('❌ Paciente no encontrado');
-            return;
-        }
-
-        // Validar que no está ya hospitalizado
-        const yaHospitalizado = this.state.hospitalizaciones.find(h => 
-            String(h.pacienteId) === String(pacienteId) && h.estado === 'activa'
-        );
-        
-        if (yaHospitalizado) {
-            alert(`❌ ${paciente.nombre} ya está hospitalizado en ${yaHospitalizado.habitacion}`);
-            return;
-        }
-
-        // Validar que la cama esté disponible
-        const camaOcupada = this.state.hospitalizaciones.find(h =>
-            h.cama === camaId && h.estado === 'activa'
-        );
-
-        if (camaOcupada) {
-            alert('❌ La cama ya está ocupada. Por favor recarga y intenta con otra cama');
-            return;
-        }
-
-        // Crear registro de hospitalización
-        const habInfo = camaId.split('-');
-        const hospitalizacion = {
-            id: this.generateId('HOSP'),
-            pacienteId: paciente.id,
-            habitacion: `${habInfo[0]}-${habInfo[1]}`,
-            cama: camaId,
-            fechaIngreso: new Date().toISOString().split('T')[0],
-            horaIngreso: new Date().toTimeString().split(' ')[0],
-            diagnostico: diagnostico || '',
-            observaciones: observaciones || '',
-            estado: 'activa',
-            medico: 'Dr. (Asignado)',
-            seguimiento: []
-        };
-
-        const guardado = await this.saveHospitalizacionToAPI(hospitalizacion);
-        if (!guardado) return;
-
-        this.state.hospitalizaciones.push(hospitalizacion);
-        this.saveToDB();
-        
-        // Actualizar vista
-        this.render();
-
-        // Cerrar modal
-        document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
-
-        alert(`✅ ${paciente.nombre} ha sido ingresado exitosamente`);
-    },
-
-    // Guardar hospitalización a API
-    async saveHospitalizacionToAPI(hospitalizacion) {
-        const token = authManager?.getToken?.();
-        const apiHost = authManager?.apiBaseUrl || 'http://178.128.72.110:3011';
-        const apiBase = apiHost.endsWith('/api') ? apiHost : `${apiHost}/api`;
-        if (!token) {
-            this.showNotification('Ingreso guardado localmente: no hay una sesión activa', 'warning');
-            return true;
-        }
-
-        try {
-            const response = await fetch(`${apiBase}/hospitalizaciones/ingresos`, {
-                method: 'POST',
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(hospitalizacion)
-            });
-            const result = await response.json().catch(() => ({}));
-            if (!response.ok || !result.success) {
-                this.showNotification(result.message || 'No se pudo registrar el ingreso', 'error');
-                return false;
-            }
-            if (result.data?.id) hospitalizacion.id = result.data.id;
-            return true;
-        } catch (error) {
-            console.warn('Ingreso conservado localmente; falló la API:', error);
-            this.showNotification('Ingreso guardado localmente por falta de conexión', 'warning');
-            return true;
-        }
+        IngresoHospitalario.abrir({ pacienteId, camaId, alIngresar: () => this.loadDataFromAPI() });
     },
 
     // Abrir modal para agregar desde cama libre
@@ -1112,30 +991,36 @@ const HospitalizacionesModule = {
         this.openPacienteModal(camaId);
     },
 
-    // Dar de alta a un paciente CON VALIDACIONES
-    darDeAlta(hospitalizacionId) {
+    // Alta: se registra en el servidor y libera la cama. La historia clínica del ingreso la cierra el médico.
+    async darDeAlta(hospitalizacionId) {
         const hosp = this.state.hospitalizaciones.find(h => h.id === hospitalizacionId);
         if (!hosp) {
-            alert('❌ Hospitalización no encontrada');
+            this.showNotification('Hospitalización no encontrada', 'error');
             return;
         }
+        const nombre = this.nombrePaciente(hosp);
+        const notas = prompt(`Alta de ${nombre}.\nNotas de alta (opcional):`, '');
+        if (notas === null) return;
 
-        const paciente = this.state.pacientes.find(p => p.id === hosp.pacienteId);
-        if (!paciente) {
-            alert('❌ Paciente no encontrado');
-            return;
-        }
+        try {
+            const apiHost = (authManager?.apiBaseUrl || '').replace(/\/$/, '');
+            const response = await fetch(`${apiHost}/api/hospitalizaciones/egresos`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${authManager.getToken()}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ hospitalizacionId: hosp.id, notasAlta: notas.trim().toLocaleUpperCase('es') })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || !result.success) throw new Error(result.message || `Error ${response.status}`);
 
-        if (confirm(`¿Deseas dar de alta a ${paciente.nombre}?`)) {
-            hosp.estado = 'alta';
-            hosp.fechaAlta = new Date().toISOString().split('T')[0];
-            hosp.horaAlta = new Date().toTimeString().split(' ')[0];
-            
-            this.saveToDB();
-            this.updateHospitalizacionInAPI(hosp);
-            this.render();
-            
-            alert(`✅ ${paciente.nombre} ha sido dado de alta`);
+            document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
+            await this.loadDataFromAPI();
+            if (result.historia_abierta) {
+                this.showNotification(`${nombre} dado de alta. Su historia clínica del ingreso sigue abierta: el médico debe cerrarla.`, 'warning');
+            } else {
+                this.showNotification(`${nombre} dado de alta`, 'success');
+            }
+        } catch (error) {
+            this.showNotification(`No se pudo registrar el alta: ${error.message}`, 'error');
         }
     },
 
@@ -1144,8 +1029,7 @@ const HospitalizacionesModule = {
         if (!Permisos.esAdmin()) return;
         const hosp = this.state.hospitalizaciones.find(h => h.id === hospitalizacionId);
         if (!hosp) return;
-        const paciente = this.state.pacientes.find(p => p.id === hosp.pacienteId);
-        const nombre = paciente ? `${paciente.nombre} ${paciente.apellido || ''}`.trim() : 'este paciente';
+        const nombre = this.nombrePaciente(hosp);
         if (!confirm(`¿Eliminar el registro de hospitalización de ${nombre}? Se borra junto con sus traslados y no se puede deshacer.`)) return;
 
         const apiHost = authManager?.apiBaseUrl || 'http://178.128.72.110:3011';
@@ -1169,51 +1053,16 @@ const HospitalizacionesModule = {
         }
     },
 
-    // Actualizar hospitalización en API
-    updateHospitalizacionInAPI(hospitalizacion) {
-        const token = authManager?.getToken?.();
-        const apiHost = authManager?.apiBaseUrl || 'http://178.128.72.110:3011';
-        const apiBase = apiHost.endsWith('/api') ? apiHost : `${apiHost}/api`;
-        if (!token) return;
-
-        fetch(`${apiBase}/hospitalizaciones/egresos`, {
-            method: 'POST',
-            headers: {
-                Authorization: `Bearer ${token}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                hospitalizacionId: hospitalizacion.id,
-                fechaAlta: hospitalizacion.fechaAlta
-            })
-        })
-            .then(async response => {
-                const result = await response.json();
-                if (!response.ok || !result.success) {
-                    hospitalizacion.estado = 'activa';
-                    hospitalizacion.fechaAlta = null;
-                    hospitalizacion.horaAlta = null;
-                    this.saveToDB();
-                    this.render();
-                    this.showNotification(result.message || 'No se pudo registrar el alta', 'error');
-                }
-            })
-            .catch(error => {
-                console.warn('Alta conservada localmente; falló la API:', error);
-                this.showNotification('Alta guardada localmente por falta de conexión', 'warning');
-            });
-    },
-
     // Ver detalles de hospitalización
     verDetalles(hospitalizacionId) {
         const hosp = this.state.hospitalizaciones.find(h => h.id === hospitalizacionId);
-        const paciente = this.state.pacientes.find(p => p.id === hosp?.pacienteId);
-
-        if (!hosp || !paciente) return;
-
-        const habInfo = hosp.habitacion.split('-');
-        const camaInfo = hosp.cama.split('-');
+        if (!hosp) return;
+        const e = (v) => this.e(v);
         const dias = this.calcularDiasInternacion(hosp.fechaIngreso);
+        const habNumero = hosp.habitacionNumero ?? String(hosp.habitacion || '').split('-')[1];
+        const cama = hosp.camaNumero ?? String(hosp.cama || '').split('-')[2];
+        const caja = (titulo, contenido) => `<div style="background: #f5f5f5; padding: 12px 15px; border-radius: 5px;"><strong>${titulo}</strong><br>${contenido}</div>`;
+        const tipoHC = { consulta: 'Consulta', ingreso: 'Ingreso', reingreso: 'Reingreso', emergencia: 'Emergencia', control: 'Control' };
 
         const modal = document.createElement('div');
         modal.className = 'modal-overlay';
@@ -1224,41 +1073,31 @@ const HospitalizacionesModule = {
                     <button class="close-btn" onclick="this.closest('.modal-overlay').remove()">&times;</button>
                 </div>
                 <div class="modal-body">
-                    <div style="display: grid; gap: 15px;">
-                        <div style="background: #f5f5f5; padding: 15px; border-radius: 5px;">
-                            <strong>Paciente</strong><br>
-                            <p style="margin: 5px 0;">${paciente.nombre} ${paciente.apellido}</p>
-                            <small style="color: #666;">Cédula: ${paciente.cedula}</small>
-                        </div>
-                        <div style="background: #f5f5f5; padding: 15px; border-radius: 5px;">
-                            <strong>Ubicación</strong><br>
-                            <p style="margin: 5px 0;">Piso ${habInfo[0]}, Habitación ${habInfo[1]}, Cama ${camaInfo[2]}</p>
-                        </div>
-                        <div style="background: #f5f5f5; padding: 15px; border-radius: 5px;">
-                            <strong>Diagnóstico</strong><br>
-                            <p style="margin: 5px 0;">${hosp.diagnostico}</p>
-                        </div>
-                        <div style="background: #f5f5f5; padding: 15px; border-radius: 5px;">
-                            <strong>Internación</strong><br>
-                            <p style="margin: 5px 0;">Ingreso: ${this.formatDate(hosp.fechaIngreso)}</p>
+                    <div style="display: grid; gap: 12px;">
+                        ${caja('Paciente', `<p style="margin: 5px 0;">${e(this.nombrePaciente(hosp))}</p>${hosp.pacienteDpi ? `<small style="color: #666;">DPI: ${e(hosp.pacienteDpi)}</small>` : ''}`)}
+                        ${caja('Ubicación', `<p style="margin: 5px 0;">Habitación ${e(habNumero)}${hosp.habitacionTipo ? ` (${e(hosp.habitacionTipo)})` : ''}, Cama ${e(cama)}</p>`)}
+                        ${caja('Médico tratante', `<p style="margin: 5px 0;">${e(hosp.medico || 'Sin asignar')}</p>`)}
+                        ${hosp.motivo ? caja('Motivo de ingreso', `<p style="margin: 5px 0;">${e(hosp.motivo)}</p>`) : ''}
+                        ${hosp.diagnostico ? caja('Diagnóstico de ingreso', `<p style="margin: 5px 0;">${e(hosp.diagnostico)}</p>`) : ''}
+                        ${caja('Internación', `<p style="margin: 5px 0;">Ingreso: ${this.formatDate(hosp.fechaIngreso)}${hosp.horaIngreso ? ` ${e(String(hosp.horaIngreso).slice(0, 5))}` : ''}${hosp.citaId ? ' · Viene de COEX' : ''}</p>
                             <p style="margin: 5px 0; color: #2196F3; font-weight: bold;">Días: ${dias}</p>
-                            ${hosp.fechaAlta ? `<p style="margin: 5px 0;">Alta: ${this.formatDate(hosp.fechaAlta)}</p>` : ''}
-                        </div>
-                        ${hosp.observaciones ? `
-                        <div style="background: #f5f5f5; padding: 15px; border-radius: 5px;">
-                            <strong>Observaciones</strong><br>
-                            <p style="margin: 5px 0;">${hosp.observaciones}</p>
-                        </div>
-                        ` : ''}
-                        <div style="display: flex; gap: 10px; margin-top: 20px;">
+                            ${hosp.fechaAlta ? `<p style="margin: 5px 0;">Alta: ${this.formatDate(hosp.fechaAlta)}</p>` : ''}`)}
+                        ${caja('Historia clínica', hosp.historiaId
+                            ? `<p style="margin: 5px 0;">${e(tipoHC[hosp.historiaTipo] || 'Historia')} · ${hosp.historiaEstado === 'abierta' ? 'Abierta' : 'Cerrada'}</p>`
+                            : '<p style="margin: 5px 0; color: #666;">Este ingreso no tiene historia clínica ligada.</p>')}
+                        ${hosp.observaciones ? caja('Observaciones', `<p style="margin: 5px 0; white-space: pre-line;">${e(hosp.observaciones)}</p>`) : ''}
+                        <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px;">
                             <button type="button" class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cerrar</button>
+                            <button type="button" class="btn btn-secondary" onclick="HospitalizacionesModule.verHistoria('${e(hosp.pacienteId)}')">
+                                <i class="fas fa-notes-medical"></i> Historia clínica
+                            </button>
                             ${hosp.estado === 'activa' ? `
-                            <button type="button" class="btn btn-danger" onclick="HospitalizacionesModule.darDeAlta('${hosp.id}')">
+                            <button type="button" class="btn btn-danger" onclick="HospitalizacionesModule.darDeAlta('${e(hosp.id)}')">
                                 <i class="fas fa-sign-out-alt"></i> Dar de Alta
                             </button>
                             ` : ''}
                             ${Permisos.esAdmin() ? `
-                            <button type="button" class="btn btn-outline" style="margin-left: auto;" onclick="HospitalizacionesModule.eliminarHospitalizacion('${hosp.id}')">
+                            <button type="button" class="btn btn-outline" style="margin-left: auto;" onclick="HospitalizacionesModule.eliminarHospitalizacion('${e(hosp.id)}')">
                                 <i class="fas fa-trash"></i> Eliminar registro
                             </button>
                             ` : ''}

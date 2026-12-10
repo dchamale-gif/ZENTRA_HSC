@@ -278,6 +278,11 @@ const AlertasModule = {
         }, 3000);
     },
 
+    // Atajos que usan la Agenda y Caja
+    mostrarExito(message) { this.showNotification(message, 'success'); },
+    mostrarError(message) { this.showNotification(message, 'error'); },
+    mostrarAdvertencia(message) { this.showNotification(message, 'warning'); },
+
     // Pedir permiso para notificaciones
     requestNotificationPermission() {
         if ('Notification' in window && Notification.permission === 'default') {

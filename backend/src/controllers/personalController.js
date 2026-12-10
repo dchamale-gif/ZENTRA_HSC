@@ -118,12 +118,29 @@ const errorConEstado = (message, status = 400) => Object.assign(new Error(messag
  *     select, join     columnas y JOIN extra del listado
  *     leer(body)       { valores } con las columnas, o { error }
  *     duplicado        mensaje para una violación de unicidad
+ *     opcional         { columna, select, join, leer(body) }: datos que llegan con una migración
+ *                      posterior (p. ej. la segunda especialidad); mientras falte la columna se omiten
  */
 const crearControladorPersonal = (cfg) => {
   const { tabla, tablaDocumentos, columnaDocumento, profesional } = cfg;
   const noEncontrado = `${cfg.etiqueta} no encontrado`;
 
   const disponible = async () => !cfg.requiereMigracion || migracionLista();
+
+  // Columna opcional del módulo (migración posterior). Se revisa hasta que exista.
+  let opcionalLista = false;
+  const conOpcional = async () => {
+    if (!profesional.opcional) return false;
+    if (!opcionalLista) {
+      const { rows } = await pool.query(
+        `SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2`,
+        [tabla, profesional.opcional.columna]
+      );
+      opcionalLista = rows.length > 0;
+    }
+    return opcionalLista;
+  };
 
   // Horario por día (npm run migrate:horario-semanal, solo Personal médico). Se revisa hasta que exista.
   let horarioListo = false;
@@ -142,10 +159,11 @@ const crearControladorPersonal = (cfg) => {
   // El listado incluye la foto de perfil (pequeña) pero no las fotos del DPI,
   // que se piden aparte en GET /:id/documentos para no cargar la tabla.
   // Con la migración trae también emergencias, el resumen de documentos y el usuario vinculado.
-  const selectPersonal = (conExtras, horario) => `
+  const selectPersonal = (conExtras, horario, opcional) => `
     SELECT pm.id, pm.nombre, pm.apellido_paterno, pm.apellido_materno,
            pm.email, pm.telefono, pm.horario_inicio, pm.horario_fin, pm.dias_disponibles, pm.estado,
            ${horario ? 'pm.horario_semanal,' : ''}
+           ${opcional ? `${profesional.opcional.select},` : ''}
            pm.created_at, pm.updated_at, pm.dpi, pm.foto_perfil,
            (pm.dpi_frente IS NOT NULL) AS tiene_dpi_frente,
            (pm.dpi_reverso IS NOT NULL) AS tiene_dpi_reverso,
@@ -155,6 +173,7 @@ const crearControladorPersonal = (cfg) => {
            pm.user_id, us.email AS usuario_email, CONCAT_WS(' ', us.nombre, us.apellido) AS usuario_nombre` : ''}
     FROM ${tabla} pm
     ${profesional.join || ''}
+    ${opcional ? profesional.opcional.join || '' : ''}
     ${conExtras ? `LEFT JOIN users us ON us.id = pm.user_id
     LEFT JOIN LATERAL (
       SELECT COUNT(*)::int AS total,
@@ -165,7 +184,7 @@ const crearControladorPersonal = (cfg) => {
   `;
 
   const leerPersonal = async (id) => {
-    const result = await pool.query(`${selectPersonal(await migracionLista(), await conHorario())} WHERE pm.id = $1`, [id]);
+    const result = await pool.query(`${selectPersonal(await migracionLista(), await conHorario(), await conOpcional())} WHERE pm.id = $1`, [id]);
     return result.rows[0];
   };
 
@@ -239,7 +258,7 @@ const crearControladorPersonal = (cfg) => {
     getAll: async (req, res) => {
       try {
         if (!(await disponible())) throw errorConEstado(MIGRACION_PENDIENTE, 503);
-        const result = await pool.query(`${selectPersonal(await migracionLista(), await conHorario())} ORDER BY pm.apellido_paterno, pm.nombre`);
+        const result = await pool.query(`${selectPersonal(await migracionLista(), await conHorario(), await conOpcional())} ORDER BY pm.apellido_paterno, pm.nombre`);
         res.json({ total: result.rows.length, personal: result.rows });
       } catch (error) {
         responder(res, 'obtener el personal', error);
@@ -271,6 +290,7 @@ const crearControladorPersonal = (cfg) => {
           columnas.telefono_emergencia = datos.emergencia.telefono;
         }
         if (datos.usuario !== undefined) columnas.user_id = datos.usuario;
+        if (await conOpcional()) Object.assign(columnas, profesional.opcional.leer(req.body, columnas));
 
         const nombres = Object.keys(columnas);
         const result = await pool.query(
@@ -312,6 +332,7 @@ const crearControladorPersonal = (cfg) => {
           columnas.telefono_emergencia = datos.emergencia.telefono;
         }
         if (datos.usuario !== undefined) columnas.user_id = datos.usuario;
+        if (await conOpcional()) Object.assign(columnas, profesional.opcional.leer(req.body, columnas));
 
         // El horario por día (Agenda) se conserva mientras aquí no cambien los días ni las horas;
         // si cambian, la persona vuelve a tener el mismo horario todos sus días laborales

@@ -28,6 +28,36 @@ const responder = (res, contexto, error) => {
   res.status(500).json({ success: false, message: 'No se pudo completar la operación. Intente de nuevo.' });
 };
 
+// ¿Ya corrió npm run migrate:ingreso-hospitalario (hospitalizaciones.historia_id)? Se revisa hasta que esté.
+let ingresoListo = false;
+const migracionIngreso = async () => {
+  if (!ingresoListo) {
+    const r = await pool.query(`SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'hospitalizaciones' AND column_name = 'historia_id'`);
+    ingresoListo = r.rows.length > 0;
+  }
+  return ingresoListo;
+};
+
+// Hospitalización a la que pertenece una historia (cama, fechas, médico tratante)
+const hospitalizacionDeHistoria = async (historiaId) => {
+  if (!(await migracionIngreso())) return null;
+  const r = await pool.query(
+    `SELECT h.id, h.estado, h.cama_id, c.numero_cama, hab.numero AS habitacion_numero, hab.tipo AS habitacion_tipo,
+            to_char(h.fecha_entrada, 'YYYY-MM-DD') AS fecha_entrada, to_char(h.hora_entrada, 'HH24:MI') AS hora_entrada,
+            to_char(h.fecha_salida, 'YYYY-MM-DD') AS fecha_salida, h.motivo, h.cita_id,
+            NULLIF(TRIM(CONCAT_WS(' ', pm.nombre, pm.apellido_paterno, pm.apellido_materno)), '') AS medico_tratante
+     FROM hospitalizaciones h
+     LEFT JOIN camas c ON c.id = h.cama_id
+     LEFT JOIN habitaciones hab ON hab.id = c.habitacion_id
+     LEFT JOIN personal_medico pm ON pm.id = h.medico_tratante_id
+     WHERE h.historia_id = $1
+     ORDER BY h.fecha_entrada DESC LIMIT 1`,
+    [historiaId]
+  );
+  return r.rows[0] || null;
+};
+
 const nombreUsuario = (req) => `${req.user.nombre || ''} ${req.user.apellido || ''}`.trim() || req.user.email;
 
 // Abrir y cerrar historias es del médico (permiso historia_clinica_cierre_edit o admin)
@@ -89,7 +119,8 @@ const resumen = async (req, res) => {
     const desde = fechaValida(req.query.desde);
     const hasta = fechaValida(req.query.hasta);
     const medico = String(req.query.medico || '').trim();
-    const [pacientes, medicos] = await Promise.all([
+    const ingreso = await migracionIngreso();
+    const [pacientes, medicos, hospitalizados] = await Promise.all([
       pool.query(
         `WITH coinciden AS (
            SELECT DISTINCT paciente_id FROM historias_clinicas
@@ -104,9 +135,18 @@ const resumen = async (req, res) => {
          GROUP BY h.paciente_id`,
         [desde, hasta, medico]
       ),
-      pool.query("SELECT DISTINCT medico_nombre FROM historias_clinicas WHERE medico_nombre <> '' ORDER BY medico_nombre")
+      pool.query("SELECT DISTINCT medico_nombre FROM historias_clinicas WHERE medico_nombre <> '' ORDER BY medico_nombre"),
+      // Pacientes hospitalizados ahora, con su cama
+      pool.query(`SELECT h.paciente_id, h.cama_id, c.numero_cama, hab.numero AS habitacion_numero
+                  ${ingreso ? ', h.historia_id' : ''}
+                  FROM hospitalizaciones h LEFT JOIN camas c ON c.id = h.cama_id
+                  LEFT JOIN habitaciones hab ON hab.id = c.habitacion_id
+                  WHERE h.estado = 'activa'`)
     ]);
-    res.json({ success: true, data: { pacientes: pacientes.rows, medicos: medicos.rows.map(r => r.medico_nombre) } });
+    res.json({
+      success: true,
+      data: { pacientes: pacientes.rows, medicos: medicos.rows.map(r => r.medico_nombre), hospitalizados: hospitalizados.rows }
+    });
   } catch (error) {
     responder(res, 'resumen de historias', error);
   }
@@ -134,7 +174,7 @@ const obtener = async (req, res) => {
     if (!Number.isInteger(id)) throw errorConEstado('Historia no válida');
     const result = await pool.query(`SELECT ${COLUMNAS_COMPLETAS} FROM historias_clinicas WHERE id = $1`, [id]);
     if (!result.rowCount) throw errorConEstado('Historia clínica no encontrada', 404);
-    res.json({ success: true, data: result.rows[0] });
+    res.json({ success: true, data: { ...result.rows[0], hospitalizacion: await hospitalizacionDeHistoria(id) } });
   } catch (error) {
     responder(res, 'obtener historia', error);
   }
@@ -204,7 +244,7 @@ const actualizar = async (req, res) => {
       if (!existe.rowCount) throw errorConEstado('Historia clínica no encontrada', 404);
       throw errorConEstado('Esta historia está cerrada y ya no se puede editar', 409);
     }
-    res.json({ success: true, message: 'Historia clínica guardada', data: result.rows[0] });
+    res.json({ success: true, message: 'Historia clínica guardada', data: { ...result.rows[0], hospitalizacion: await hospitalizacionDeHistoria(result.rows[0].id) } });
   } catch (error) {
     responder(res, 'actualizar historia', error);
   }
@@ -263,7 +303,7 @@ const cerrar = async (req, res) => {
     );
     if (!result.rowCount) throw errorConEstado('Esta historia ya está cerrada', 409);
     await client.query('COMMIT');
-    res.json({ success: true, message: 'Historia clínica cerrada', data: result.rows[0] });
+    res.json({ success: true, message: 'Historia clínica cerrada', data: { ...result.rows[0], hospitalizacion: await hospitalizacionDeHistoria(result.rows[0].id) } });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     responder(res, 'cerrar historia', error);
@@ -287,7 +327,7 @@ const reabrir = async (req, res) => {
       [id, `${nombreUsuario(req)} (reabrió)`]
     );
     if (!result.rowCount) throw errorConEstado('La historia no existe o ya está abierta', 404);
-    res.json({ success: true, message: 'Historia clínica reabierta', data: result.rows[0] });
+    res.json({ success: true, message: 'Historia clínica reabierta', data: { ...result.rows[0], hospitalizacion: await hospitalizacionDeHistoria(result.rows[0].id) } });
   } catch (error) {
     if (error.code === '23505') {
       return res.status(409).json({ success: false, message: 'El paciente ya tiene otra historia abierta. Ciérrela antes de reabrir esta.' });

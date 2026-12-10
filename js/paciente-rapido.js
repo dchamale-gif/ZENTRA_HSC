@@ -78,8 +78,8 @@ const PacienteRapido = {
     },
 
     // ---------- Ventana ----------
-    // opciones: { texto: lo escrito en el buscador, alCrear(paciente), alElegir(paciente) }
-    async abrir({ texto = '', alCrear, alElegir } = {}) {
+    // opciones: { texto: lo escrito en el buscador, origen: 'COEX' (agenda) o 'INT' (hospitalización), alCrear(paciente), alElegir(paciente) }
+    async abrir({ texto = '', origen = 'COEX', alCrear, alElegir } = {}) {
         if (typeof Permisos !== 'undefined' && !Permisos.puede('caratula', 'edit')) {
             showNotification('No tiene permiso para registrar pacientes', 'warning');
             return;
@@ -183,7 +183,7 @@ const PacienteRapido = {
         });
         form.addEventListener('submit', (e) => {
             e.preventDefault();
-            this.crear(overlay, pedidos, { cerrar, alCrear });
+            this.crear(overlay, pedidos, { cerrar, alCrear, origen });
         });
 
         this.mostrarCoincidencias(overlay);
@@ -239,7 +239,7 @@ const PacienteRapido = {
             ${encontrados.length > max ? `<p class="form-hint">Y ${encontrados.length - max} más: escriba también el apellido para acotar.</p>` : ''}`;
     },
 
-    async crear(overlay, pedidos, { cerrar, alCrear }) {
+    async crear(overlay, pedidos, { cerrar, alCrear, origen = 'COEX' }) {
         const error = overlay.querySelector('.pr-error');
         const mostrarError = (texto, campo) => {
             error.textContent = texto;
@@ -259,7 +259,8 @@ const PacienteRapido = {
         const igual = this.pacientes().find(p => this.normalizar(this.nombreDe(p)) === completo);
         if (igual && !confirm(`Ya existe un paciente llamado ${this.nombreDe(igual)}. ¿Crear otro paciente con el mismo nombre?`)) return;
 
-        const datos = { nombre: v.nombre, apellido_paterno: v.apellidoPaterno };
+        // Sin código escrito, el servidor asigna el siguiente correlativo con COEX o INT según de dónde se crea
+        const datos = { nombre: v.nombre, apellido_paterno: v.apellidoPaterno, origen: origen === 'INT' ? 'INT' : 'COEX' };
         pedidos.forEach(c => { if (v[c.clave]) datos[c.api] = v[c.clave]; });
 
         const boton = overlay.querySelector('[data-pr-accion="crear"]');
@@ -270,7 +271,7 @@ const PacienteRapido = {
             const paciente = typeof DataNormalizer !== 'undefined' ? DataNormalizer.normalizePaciente(crudo) : crudo;
             // Que los buscadores lo encuentren de inmediato
             this.agregarALasListas(paciente);
-            showNotification(`Paciente ${this.nombreDe(paciente)} registrado`, 'success');
+            showNotification(`Paciente ${this.nombreDe(paciente)} registrado${paciente.codigoInterno ? ` con el código ${paciente.codigoInterno}` : ''}`, 'success');
             cerrar();
             alCrear?.(paciente);
         } catch (e) {

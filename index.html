@@ -10,10 +10,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-    <link rel="stylesheet" href="css/style.css?v=20261208-1">
+    <link rel="stylesheet" href="css/style.css?v=20261210-3">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="css/tema-botengine.css?v=20261124-3">
-    <link rel="stylesheet" href="css/tema-oscuro-auto.css?v=20261208-1">
+    <link rel="stylesheet" href="css/tema-oscuro-auto.css?v=20261210-3">
     <link rel="stylesheet" href="css/tema-oscuro.css?v=20261124-3">
     <script>
         // Tema del perfil antes de pintar, para que no destelle en claro (js/tema.js hace el resto)
@@ -3014,6 +3014,7 @@
                         <button type="button" class="tab-button" onclick="switchPacientTab('lugarTrabajo')">💼 Lugar de Trabajo</button>
                         <button type="button" class="tab-button" onclick="switchPacientTab('emergencia')">🆘 Emergencia</button>
                         <button type="button" class="tab-button" onclick="switchPacientTab('historialMedico')">🏥 Historial Médico</button>
+                        <button type="button" class="tab-button" id="pacientTabCitas" onclick="switchPacientTab('citas')">📅 Citas</button>
                         <button type="button" class="tab-button" id="pacientTabOrdenes" onclick="switchPacientTab('ordenesMedicas')">📋 Órdenes médicas</button>
                         <button type="button" class="tab-button" id="pacientTabLaboratorios" onclick="switchPacientTab('laboratorios')">🧪 Laboratorios</button>
                         <button type="button" class="tab-button" id="pacientTabCotizaciones" onclick="switchPacientTab('cotizaciones')">💲 Cotizaciones</button>
@@ -3135,8 +3136,8 @@
                             </div>
                             <div class="form-group">
                                 <label for="pacientCodigoInterno">Código interno</label>
-                                <input type="text" id="pacientCodigoInterno" class="form-input" maxlength="50" autocomplete="off" placeholder="Ej.: 1421-24" aria-describedby="pacientCodigoInternoAyuda">
-                                <small id="pacientCodigoInternoAyuda" class="form-help">Sirve para buscar al paciente en los listados. No se puede repetir.</small>
+                                <input type="text" id="pacientCodigoInterno" class="form-input" maxlength="50" autocomplete="off" placeholder="Vacío = automático" aria-describedby="pacientCodigoInternoAyuda">
+                                <small id="pacientCodigoInternoAyuda" class="form-help">Déjelo vacío y se asigna el siguiente número: COEX-0001 para consulta externa o INT-0001 si el tipo de servicio es internamiento. Al ingresarlo a hospitalización, COEX pasa a INT con el mismo número. No se puede repetir.</small>
                             </div>
                         </div>
 
@@ -3776,6 +3777,13 @@
                     </div>
 
                     <!-- TAB: COTIZACIONES (cuántas veces ha cotizado el paciente; mismas que Acciones → Cotización) -->
+                    <div id="tab-citas" class="tab-content">
+                        <div class="form-section-title ficha-cot-titulo">
+                            <span>Citas del paciente</span>
+                        </div>
+                        <div id="pacientCitas" aria-live="polite"></div>
+                    </div>
+
                     <div id="tab-cotizaciones" class="tab-content">
                         <div class="form-section-title ficha-cot-titulo">
                             <span>Cotizaciones</span>
@@ -3980,7 +3988,7 @@
                     </div>
 
                     <div style="margin-top: 20px; display: flex; gap: 10px; justify-content: flex-end;">
-                        <button type="button" class="btn btn-secondary" onclick="PacientesModule.closePacientModal()">Cancelar</button>
+                        <button type="button" class="btn btn-secondary" onclick="PacientesModule.closePacientModal()">Cerrar</button>
                         <button type="button" id="savePacientBtn" class="btn btn-primary" onclick="PacientesModule.savePacient()">Guardar Paciente</button>
                     </div>
                 </form>
@@ -4501,6 +4509,14 @@
                             Maneja existencia (stock)
                         </label>
                         <small id="articuloManejaInventarioAyuda" class="form-help">Desmárquelo en servicios, consultas, informes y otros conceptos que se cobran sin existencia: ventas, compras y ajustes no les suman ni descuentan.</small>
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label for="articuloEspecialidad">Especialidad</label>
+                        <select id="articuloEspecialidad" class="form-input" aria-describedby="articuloEspecialidadAyuda">
+                            <option value="">Ninguna</option>
+                        </select>
+                        <small id="articuloEspecialidadAyuda" class="form-help">Para consultas y servicios de una especialidad (p. ej. Psicología → "Consulta psicológica"): al cobrar una cita de esa especialidad se sugiere este concepto.</small>
                     </div>
 
                     <div class="form-row">
@@ -5749,6 +5765,15 @@
                         <input type="text" id="personalColegiado" class="form-input" placeholder="Número de colegiado..." required>
                     </div>
                 </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="personalEspecialidad2">Segunda especialidad</label>
+                        <select id="personalEspecialidad2" class="form-input" aria-describedby="personalEspecialidad2Ayuda">
+                            <option value="">Ninguna</option>
+                        </select>
+                        <small id="personalEspecialidad2Ayuda" class="form-help">Si atiende dos especialidades (p. ej. Psiquiatría y Psicología). En la Agenda aparece en ambas.</small>
+                    </div>
+                </div>
 
                 <div class="form-section-title">Contacto</div>
 
@@ -6077,30 +6102,30 @@
     
     <!-- Módulos Administrativos -->
     <script src="js/live-search.js?v=20261023-1"></script>
-    <script src="js/pacientes.js?v=20261207-1"></script>
+    <script src="js/pacientes.js?v=20261210-3"></script>
     <script src="js/exportar-excel.js?v=20261024-3"></script>
     <script src="js/pacientes-file-manager.js?v=20261124-3"></script>
     <script src="js/inventario-medicinas.js?v=20261110-1"></script>
     <script src="js/medicinas.js?v=20261110-1"></script>
     <script src="js/sincronizacion.js?v=20261023-2"></script>
-    <script src="js/historia-clinica-panel.js?v=20261207-1"></script>
+    <script src="js/historia-clinica-panel.js?v=20261210-1"></script>
     <script src="js/historia-clinica.js?v=20261124-3"></script>
     <script src="js/saldo-paciente.js?v=20261018-2"></script>
     <script src="js/saldo-paciente-facturacion-integrado.js?v=20261019-2"></script>
-    <script src="js/hospitalizaciones.js?v=20261110-1"></script>
+    <script src="js/hospitalizaciones.js?v=20261210-2"></script>
     <script src="js/ordenes-medicas.js?v=20261110-1"></script>
     <script src="js/ordenes-enfermeria.js?v=20261202-1"></script>
     <script src="js/control-medicamentos.js?v=20261110-1"></script>
-    <script src="js/personal.js?v=20261208-1"></script>
-    <script src="js/codigos-articulos.js?v=20261207-1"></script>
+    <script src="js/personal.js?v=20261210-2"></script>
+    <script src="js/codigos-articulos.js?v=20261210-2"></script>
     <script src="js/abonos.js?v=20261029-1"></script>
     <script src="js/compras.js?v=20261110-1"></script>
     <script src="js/requerimientos.js?v=20261029-3"></script>
     <script src="js/requisiciones.js?v=20261029-2"></script>
     <script src="js/regulaciones.js?v=20261110-1"></script>
     <script src="js/inventario-activos.js?v=20261023-1"></script>
-    <script src="js/alertas.js?v=20261015-21"></script>
-    <script src="js/ventas.js?v=20261207-2"></script>
+    <script src="js/alertas.js?v=20261210-2"></script>
+    <script src="js/ventas.js?v=20261210-2"></script>
     <script src="js/cotizaciones.js?v=20261202-1"></script>
     <script src="js/paciente-acciones.js?v=20261110-1"></script>
     <script src="js/caja.js?v=20261015-21"></script>
@@ -6109,7 +6134,7 @@
     <script src="js/reports.js?v=20261018-1"></script>
     
     <!-- Módulos Agenda -->
-    <script src="js/agenda-avanzada.js?v=20261208-1"></script>
+    <script src="js/agenda-avanzada.js?v=20261210-2"></script>
     <script src="js/reservas-web.js?v=20261015-21"></script>
     <script src="js/confirmaciones.js?v=20261015-21"></script>
     <script src="js/google-calendar.js?v=20261015-21"></script>
@@ -6118,9 +6143,10 @@
     <script src="js/gastos.js?v=20261029-1"></script>
     
     <!-- App Principal -->
-    <script src="js/app.js?v=20261124-3"></script>
+    <script src="js/app.js?v=20261210-3"></script>
     <script src="js/permisos.js?v=20261207-1"></script>
-    <script src="js/paciente-rapido.js?v=20261207-1"></script>
+    <script src="js/paciente-rapido.js?v=20261210-2"></script>
+    <script src="js/ingreso-hospitalario.js?v=20261210-2"></script>
     <script src="js/comunicacion.js?v=20261019-1"></script>
     <script src="js/inicio.js?v=20261124-3"></script>
 </body>

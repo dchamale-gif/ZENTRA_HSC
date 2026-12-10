@@ -241,6 +241,11 @@ const AgendaAvanzadaModule = {
             nombre,
             especialidad: personal.especialidad || '',
             especialidadId: Number(personal.especialidad_id ?? personal.especialidadId) || 0,
+            // Principal y, si tiene, la segunda especialidad
+            especialidades: [
+                { id: Number(personal.especialidad_id ?? personal.especialidadId) || 0, nombre: personal.especialidad || '' },
+                { id: Number(personal.especialidad_secundaria_id ?? personal.especialidadSecundariaId) || 0, nombre: personal.especialidad_secundaria ?? personal.especialidadSecundaria ?? '' }
+            ].filter(e => e.id),
             numeroColegiado: personal.numero_colegiado ?? personal.numeroColegiado ?? '',
             email: personal.email || '',
             telefono: personal.telefono || '',
@@ -260,7 +265,9 @@ const AgendaAvanzadaModule = {
         especialidades.forEach(e => porId.set(Number(e.id), e.nombre));
         // Incluir especialidades de los doctores aunque el catálogo no cargue
         this.state.doctores.forEach(d => {
-            if (d.especialidadId && !porId.has(d.especialidadId)) porId.set(d.especialidadId, d.especialidad);
+            d.especialidades.forEach(e => {
+                if (!porId.has(e.id)) porId.set(e.id, e.nombre);
+            });
         });
         this.state.especialidades = [...porId.entries()]
             .map(([id, nombre]) => ({ id, nombre }))
@@ -371,7 +378,14 @@ const AgendaAvanzadaModule = {
             fechaSalida: cita.fecha_salida || null,
             ventaId: cita.venta_id || null,
             ventaNumero: cita.numero_venta || null,
-            ventaTotal: cita.venta_total != null ? Number(cita.venta_total) : null
+            ventaTotal: cita.venta_total != null ? Number(cita.venta_total) : null,
+            // Ingreso a hospitalización hecho desde esta cita
+            hospitalizacionId: cita.hospitalizacion_id || null,
+            hospitalizacionEstado: cita.hospitalizacion_estado || null,
+            // Cancelación con motivo
+            motivoCancelacion: cita.motivo_cancelacion || null,
+            canceladaEn: cita.cancelada_en || null,
+            canceladaPor: cita.cancelada_por || null
         };
     },
 
@@ -408,8 +422,22 @@ const AgendaAvanzadaModule = {
 
     doctoresActivos(especialidadId = '') {
         return this.state.doctores.filter(d =>
-            d.estado === 'activo' && (!especialidadId || String(d.especialidadId) === String(especialidadId))
+            d.estado === 'activo' && (!especialidadId || this.tieneEspecialidad(d, especialidadId))
         );
+    },
+
+    tieneEspecialidad(doctor, especialidadId) {
+        return (doctor?.especialidades || []).some(e => String(e.id) === String(especialidadId));
+    },
+
+    textoEspecialidades(doctor) {
+        return (doctor?.especialidades || []).map(e => e.nombre).filter(Boolean).join(' / ') || doctor?.especialidad || '';
+    },
+
+    // Especialidad en que se atiende la cita: la elegida si el doctor la tiene; si no, la principal del doctor
+    especialidadDeCita(doctor, elegida) {
+        if (elegida && this.tieneEspecialidad(doctor, elegida)) return Number(elegida);
+        return doctor?.especialidadId || Number(elegida) || 0;
     },
 
     loadDoctorFilter() {
@@ -471,7 +499,9 @@ const AgendaAvanzadaModule = {
     syncSpecialtyFromDoctor() {
         const doctor = this.getDoctor(document.getElementById('appointmentDoctor')?.value);
         const specialtySelect = document.getElementById('appointmentSpecialty');
-        if (doctor && specialtySelect && specialtySelect.value && String(specialtySelect.value) !== String(doctor.especialidadId)) {
+        // Si la especialidad elegida no es del doctor (o no hay y el doctor tiene dos), queda su principal
+        if (doctor && specialtySelect && !this.tieneEspecialidad(doctor, specialtySelect.value)
+            && (specialtySelect.value || doctor.especialidades.length > 1)) {
             specialtySelect.value = String(doctor.especialidadId);
         }
         this.renderDoctorInfo();
@@ -487,7 +517,7 @@ const AgendaAvanzadaModule = {
                 : '';
             return;
         }
-        info.innerHTML = `<i class="fas fa-stethoscope" aria-hidden="true"></i> ${this.escapeHTML(doctor.especialidad || 'Sin especialidad')}
+        info.innerHTML = `<i class="fas fa-stethoscope" aria-hidden="true"></i> ${this.escapeHTML(this.textoEspecialidades(doctor) || 'Sin especialidad')}
             · <i class="fas fa-clock" aria-hidden="true"></i> ${this.escapeHTML(doctor.horarioTexto)}
             ${doctor.numeroColegiado ? `· Col. ${this.escapeHTML(doctor.numeroColegiado)}` : ''}`;
     },
@@ -665,7 +695,7 @@ const AgendaAvanzadaModule = {
         const { filterDoctor, filterSpecialty, filterEstado, busqueda } = this.state;
         if (filterDoctor && String(cita.doctorId) !== String(filterDoctor)) return false;
         if (filterSpecialty) {
-            const especialidadId = this.getDoctor(cita.doctorId)?.especialidadId || cita.especialidadId;
+            const especialidadId = cita.especialidadId || this.getDoctor(cita.doctorId)?.especialidadId;
             if (String(especialidadId) !== String(filterSpecialty)) return false;
         }
         if (filterEstado) {
@@ -787,7 +817,7 @@ const AgendaAvanzadaModule = {
                 .sort((a, b) => a.hora.localeCompare(b.hora))
                 .map(apt => {
                     const doctor = this.getDoctor(apt.doctorId);
-                    const specialty = this.state.especialidades.find(e => e.id == (doctor?.especialidadId || apt.especialidadId));
+                    const specialty = this.state.especialidades.find(e => e.id == (apt.especialidadId || doctor?.especialidadId));
                     const doctorColor = doctor?.color || '#666';
                     const doctorBgColor = doctor?.bgColor || '#f0f0f0';
                     const specialtyColor = specialty?.color || '#666';
@@ -807,18 +837,19 @@ const AgendaAvanzadaModule = {
                                 ${apt.condiciones ? `<p class="conditions"><i class="fas fa-heart"></i> ${apt.condiciones}</p>` : ''}
                                 <span class="badge badge-${apt.estado.toLowerCase()}">${apt.estado}</span>
                                 ${this.htmlCobro(apt)}
+                                ${this.htmlCancelacion(apt)}
                             </div>
                             <div class="appointment-actions">
                                 ${this.htmlAccionesSalida(apt)}
-                                ${apt.estado === 'Atendida' ? '' : `<button class="btn-icon" onclick="confirmAppointmentAction('${apt.id}')" title="Confirmar">
+                                ${['Atendida', 'Cancelada'].includes(apt.estado) ? '' : `<button class="btn-icon" onclick="confirmAppointmentAction('${apt.id}')" title="Confirmar">
                                     <i class="fas fa-check"></i>
                                 </button>`}
-                                <button class="btn-icon" onclick="editAppointmentAction('${apt.id}')" title="Editar">
+                                ${apt.estado === 'Cancelada' ? '' : `<button class="btn-icon" onclick="editAppointmentAction('${apt.id}')" title="Editar">
                                     <i class="fas fa-edit"></i>
-                                </button>
-                                <button class="btn-icon" onclick="cancelAppointmentAction('${apt.id}')" title="Cancelar">
+                                </button>`}
+                                ${['Atendida', 'Cancelada'].includes(apt.estado) ? '' : `<button class="btn-icon" onclick="cancelAppointmentAction('${apt.id}')" title="Cancelar con motivo">
                                     <i class="fas fa-times"></i>
-                                </button>
+                                </button>`}
                             </div>
                         </div>
                     `;
@@ -826,8 +857,95 @@ const AgendaAvanzadaModule = {
         `;
     },
 
+    // ---------- Cancelación con motivo ----------
+    MOTIVOS_CANCELACION: ['PACIENTE NO VINO', 'PACIENTE CANCELÓ', 'REPROGRAMADA', 'MÉDICO NO DISPONIBLE'],
+
+    htmlCancelacion(apt) {
+        if (apt.estado !== 'Cancelada' || !apt.motivoCancelacion) return '';
+        const detalle = [apt.canceladaPor, apt.canceladaEn ? formatFechaHora(apt.canceladaEn) : ''].filter(Boolean).join(' · ');
+        return `<p class="cita-motivo-cancelacion"><i class="fas fa-ban" aria-hidden="true"></i> ${this.escapeHTML(apt.motivoCancelacion)}${detalle ? ` <small>(${this.escapeHTML(detalle)})</small>` : ''}</p>`;
+    },
+
+    // Pide el motivo; la cita queda cancelada (no se borra)
+    pedirMotivoCancelacion(cita) {
+        return new Promise(resolve => {
+            const regresar = document.activeElement;
+            const overlay = document.createElement('div');
+            overlay.className = 'modal-overlay';
+            overlay.innerHTML = `
+                <div class="modal-dialog dialogo-sm" role="dialog" aria-modal="true" aria-labelledby="cancTitulo">
+                    <div class="modal-header">
+                        <h2 id="cancTitulo"><i class="fas fa-ban" aria-hidden="true"></i> Cancelar cita</h2>
+                        <button type="button" class="close-btn" data-canc="cerrar" aria-label="Cerrar">&times;</button>
+                    </div>
+                    <form class="modal-body cita-cancelar" novalidate>
+                        <p><strong>${this.escapeHTML(cita.paciente)}</strong> · ${this.escapeHTML(formatFecha(cita.fecha))} ${this.escapeHTML(cita.hora)}</p>
+                        <fieldset>
+                            <legend>Motivo de la cancelación</legend>
+                            ${this.MOTIVOS_CANCELACION.map((m, i) => `<label><input type="radio" name="motivoCanc" value="${this.escapeHTML(m)}"${i === 0 ? ' checked' : ''}> ${this.escapeHTML(m.charAt(0) + m.slice(1).toLowerCase())}</label>`).join('')}
+                            <label><input type="radio" name="motivoCanc" value="otro"> Otro</label>
+                        </fieldset>
+                        <div class="form-group">
+                            <label for="cancDetalle">Detalle <span class="form-hint">(obligatorio si es "Otro")</span></label>
+                            <textarea id="cancDetalle" class="form-input" rows="2" maxlength="400"></textarea>
+                        </div>
+                        <p class="pr-error" role="alert" hidden></p>
+                        <div class="pr-pie">
+                            <button type="button" class="btn btn-secondary" data-canc="cerrar">Volver</button>
+                            <button type="submit" class="btn btn-danger"><i class="fas fa-ban" aria-hidden="true"></i> Cancelar cita</button>
+                        </div>
+                    </form>
+                </div>`;
+            document.body.appendChild(overlay);
+            const terminar = (valor) => {
+                overlay.remove();
+                document.removeEventListener('keydown', alTeclear, true);
+                regresar?.focus?.();
+                resolve(valor);
+            };
+            const alTeclear = (e) => {
+                if (e.key === 'Escape') { e.stopPropagation(); terminar(null); }
+            };
+            document.addEventListener('keydown', alTeclear, true);
+            overlay.addEventListener('click', (e) => {
+                if (e.target === overlay || e.target.closest('[data-canc="cerrar"]')) terminar(null);
+            });
+            const detalle = overlay.querySelector('#cancDetalle');
+            detalle.addEventListener('input', () => {
+                const mayus = detalle.value.toLocaleUpperCase('es');
+                if (mayus !== detalle.value) {
+                    const { selectionStart: a, selectionEnd: b } = detalle;
+                    detalle.value = mayus;
+                    try { detalle.setSelectionRange(a, b); } catch (err) { /* sin cursor */ }
+                }
+            });
+            overlay.querySelector('form').addEventListener('submit', (e) => {
+                e.preventDefault();
+                const elegido = overlay.querySelector('input[name="motivoCanc"]:checked')?.value;
+                const texto = detalle.value.trim().toLocaleUpperCase('es');
+                const error = overlay.querySelector('.pr-error');
+                if (elegido === 'otro' && !texto) {
+                    error.textContent = 'Escriba el motivo.';
+                    error.hidden = false;
+                    detalle.focus();
+                    return;
+                }
+                const base = elegido === 'otro' ? '' : elegido;
+                terminar([base, texto].filter(Boolean).join(': '));
+            });
+            overlay.querySelector('input[name="motivoCanc"]').focus();
+        });
+    },
+
     // ---------- Salida y cobro de la consulta ----------
     htmlCobro(apt) {
+        const ingreso = apt.hospitalizacionId
+            ? `<span class="cita-cobro cita-ingresada"><i class="fas fa-bed" aria-hidden="true"></i> ${apt.hospitalizacionEstado === 'alta' ? 'Ingresó (ya con alta)' : 'Ingresado'}</span>`
+            : '';
+        return ingreso + this.htmlEstadoCobro(apt);
+    },
+
+    htmlEstadoCobro(apt) {
         if (apt.ventaId) {
             return `<span class="cita-cobro cita-cobrada" title="Venta ${this.escapeHTML(apt.ventaNumero || '')}"><i class="fas fa-circle-check" aria-hidden="true"></i> Cobrada${apt.ventaNumero ? ` · ${this.escapeHTML(apt.ventaNumero)}` : ''}${apt.ventaTotal != null ? ` · ${formatQ(apt.ventaTotal)}` : ''}</span>`;
         }
@@ -836,6 +954,35 @@ const AgendaAvanzadaModule = {
     },
 
     htmlAccionesSalida(apt) {
+        return this.htmlAccionIngreso(apt) + this.htmlAccionCobro(apt);
+    },
+
+    // Ingresar a hospitalización al paciente que viene de esta consulta (COEX)
+    htmlAccionIngreso(apt) {
+        if (apt.estado === 'Cancelada' || apt.hospitalizacionId || typeof IngresoHospitalario === 'undefined' || !IngresoHospitalario.puede()) return '';
+        return `<button class="btn btn-secondary btn-small" type="button" onclick="AgendaAvanzadaModule.ingresarDesdeCita('${this.escapeHTML(apt.id)}')" title="Ingresar a hospitalización"><i class="fas fa-bed" aria-hidden="true"></i> Ingresar</button>`;
+    },
+
+    async ingresarDesdeCita(citaId) {
+        const cita = this.state.citas.find(c => String(c.id) === String(citaId));
+        if (!cita) return;
+        await IngresoHospitalario.abrir({
+            pacienteId: cita.pacienteId,
+            citaId: cita.id,
+            personalMedicoId: /^\d+$/.test(String(cita.doctorId)) ? cita.doctorId : null,
+            motivo: cita.condiciones || '',
+            alIngresar: (resultado) => {
+                cita.estado = 'Atendida';
+                cita.confirmada = false;
+                cita.fechaSalida = cita.fechaSalida || new Date().toISOString();
+                cita.hospitalizacionId = resultado.data?.id || 'si';
+                cita.hospitalizacionEstado = 'activa';
+                this.refrescarDia();
+            }
+        });
+    },
+
+    htmlAccionCobro(apt) {
         if (apt.estado === 'Cancelada' || apt.ventaId) return '';
         if (apt.estado === 'Atendida') {
             return this.puedeCobrar()
@@ -888,15 +1035,22 @@ const AgendaAvanzadaModule = {
     // Consulta del catálogo de servicios que corresponde a la especialidad del doctor (se puede cambiar al cobrar)
     consultaSugerida(cita) {
         const normalizar = t => this.normalizarTexto(t).toUpperCase();
+        // La de seguimiento o individual antes que familiar, pareja o emergencia
+        const prioridad = s => (/SEGUIMIENTO|INDIVIDUAL/.test(normalizar(s.nombre)) ? 0 : (/EMERGENCIA/.test(normalizar(s.nombre)) ? 2 : 1));
+        // Primero los conceptos ligados a la especialidad de la cita (Códigos de artículos)
+        const ligados = (VentasModule.state.articulos || [])
+            .filter(a => cita.especialidadId && String(a.especialidadId) === String(cita.especialidadId) && a.precio > 0 && a.activo !== false);
+        if (ligados.length) {
+            const consultas = ligados.filter(a => normalizar(a.nombre).includes('CONSULTA'));
+            return (consultas.length ? consultas : ligados).sort((a, b) => prioridad(a) - prioridad(b))[0];
+        }
         const servicios = (VentasModule.state.articulos || [])
             .filter(a => normalizar(a.seccion) === 'SERVICIOS' && normalizar(a.nombre).includes('CONSULTA') && a.precio > 0);
         const especialidad = normalizar(cita.especialidad);
         const clave = especialidad.includes('PSIQUIATR') ? 'PSIQUIATR' : (especialidad.includes('PSICOLOG') ? 'PSICOLOG' : '');
         const deLaEspecialidad = clave ? servicios.filter(s => normalizar(s.nombre).includes(clave)) : [];
         if (!deLaEspecialidad.length) return null;
-        // La de seguimiento o individual antes que familiar, pareja o emergencia
-        const orden = s => (/SEGUIMIENTO|INDIVIDUAL/.test(normalizar(s.nombre)) ? 0 : (/EMERGENCIA/.test(normalizar(s.nombre)) ? 2 : 1));
-        return deLaEspecialidad.sort((a, b) => orden(a) - orden(b))[0];
+        return deLaEspecialidad.sort((a, b) => prioridad(a) - prioridad(b))[0];
     },
 
     async cobrarCita(citaId) {
@@ -1174,7 +1328,8 @@ const AgendaAvanzadaModule = {
 
         // Crear nueva cita
         const doctor = this.getDoctor(doctorId);
-        const specialty = this.state.especialidades.find(e => e.id == (doctor?.especialidadId || specialtyId));
+        const especialidadCita = this.especialidadDeCita(doctor, specialtyId);
+        const specialty = this.state.especialidades.find(e => e.id == especialidadCita);
 
         const appointmentData = {
             pacienteId: patientId,
@@ -1186,7 +1341,7 @@ const AgendaAvanzadaModule = {
             doctorColor: doctor?.color,
             doctorBgColor: doctor?.bgColor,
             especialidad: specialty?.nombre || 'Sin especialidad',
-            especialidadId: doctor?.especialidadId || specialtyId || 0,
+            especialidadId: especialidadCita,
             especialidadColor: specialty?.color,
             especialidadBgColor: specialty?.bgColor,
             fecha: dateStr,
@@ -1354,6 +1509,8 @@ const AgendaAvanzadaModule = {
             document.getElementById('appointmentSpecialty').value = '';
             this.updateDoctorsBySpecialty();
             document.getElementById('appointmentDoctor').value = appointment.doctorId;
+            // La especialidad con que se agendó (el doctor puede tener dos)
+            if (appointment.especialidadId) document.getElementById('appointmentSpecialty').value = String(appointment.especialidadId);
             this.renderDoctorInfo();
             document.getElementById('appointmentDate').value = appointment.fecha;
             document.getElementById('appointmentConditions').value = appointment.condiciones;
@@ -1377,22 +1534,29 @@ const AgendaAvanzadaModule = {
     },
 
     // Cancelar cita
-    cancelAppointment(appointmentId) {
-        if (confirm('¿Estás seguro de cancelar esta cita?')) {
-            const appointment = this.state.citas.find(c => String(c.id) === String(appointmentId));
-            if (appointment) {
-                appointment.estado = 'Cancelada';
-                appointment.fechaCancelacion = new Date().toISOString();
-                
-                this.saveCitasToStorage();
-                this.updateCitaInAPI(appointment);
-                this.renderCalendar();
-                
-                if (this.state.selectedDate) {
-                    this.displayAppointmentsForDate(this.state.selectedDate);
-                }
-                AlertasModule.mostrarExito('✓ Cita cancelada');
-            }
+    async cancelAppointment(appointmentId) {
+        const appointment = this.state.citas.find(c => String(c.id) === String(appointmentId));
+        if (!appointment) return;
+        if (appointment.estado === 'Atendida') {
+            AlertasModule.mostrarError('La cita ya fue atendida; no se puede cancelar.');
+            return;
+        }
+        const motivo = await this.pedirMotivoCancelacion(appointment);
+        if (!motivo) return;
+        try {
+            const { data } = await this.apiAgenda(`/${encodeURIComponent(appointment.id)}/cancelar`, {
+                method: 'POST',
+                body: JSON.stringify({ motivo })
+            });
+            appointment.estado = 'Cancelada';
+            appointment.confirmada = false;
+            appointment.motivoCancelacion = data?.motivo_cancelacion || motivo;
+            appointment.canceladaEn = data?.cancelada_en || new Date().toISOString();
+            appointment.canceladaPor = data?.cancelada_por || '';
+            this.refrescarDia();
+            AlertasModule.mostrarExito(`✓ Cita cancelada: ${appointment.motivoCancelacion}`);
+        } catch (error) {
+            AlertasModule.mostrarError(`No se pudo cancelar la cita: ${error.message}`);
         }
     },
 
@@ -1444,7 +1608,9 @@ const AgendaAvanzadaModule = {
             hora: appointment.hora,
             diagnostico: appointment.condiciones,
             observaciones: appointment.notas || '',
-            estado: statuses[appointment.estado] || String(appointment.estado || 'pendiente').toLowerCase()
+            especialidad_id: Number(appointment.especialidadId) || undefined,
+            // Cancelar pide motivo (POST /:id/cancelar): editar una cita cancelada no cambia su estado
+            estado: appointment.estado === 'Cancelada' ? undefined : (statuses[appointment.estado] || String(appointment.estado || 'pendiente').toLowerCase())
         };
     },
 
@@ -1555,7 +1721,7 @@ const AgendaAvanzadaModule = {
                             <div>
                                 <h4 style="color: ${color}; margin: 0 0 6px 0;">${this.escapeHTML(doc.nombre)}</h4>
                                 <p style="margin: 0; font-size: 13px; color: ${color}; font-weight: bold;">
-                                    <i class="fas fa-stethoscope" aria-hidden="true"></i> ${this.escapeHTML(doc.especialidad || 'Sin especialidad')}
+                                    <i class="fas fa-stethoscope" aria-hidden="true"></i> ${this.escapeHTML(this.textoEspecialidades(doc) || 'Sin especialidad')}
                                     ${doc.estado !== 'activo' ? ' · <span style="color:#b91c1c;">Inactivo</span>' : ''}
                                 </p>
                             </div>

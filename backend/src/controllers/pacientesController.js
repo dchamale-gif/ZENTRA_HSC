@@ -1,4 +1,5 @@
 const pool = require('../db/connection');
+const codigosPaciente = require('../services/codigoPaciente');
 
 // ¿pacientes.id tiene valor por defecto (secuencia)? Se consulta una vez.
 let idConSecuencia = null;
@@ -16,19 +17,18 @@ const idAutomatico = async () => {
 // de expediente importados del Excel. undefined = el formulario no lo manda (no se toca); '' = se borra.
 const codigoInterno = (body) => {
   if (!Object.prototype.hasOwnProperty.call(body, 'codigo_alternativo')) return undefined;
-  return String(body.codigo_alternativo ?? '').trim().toUpperCase().slice(0, 50);
+  return codigosPaciente.normalizar(String(body.codigo_alternativo ?? '')).slice(0, 50);
 };
 
-// Otro paciente con el mismo código (sirve para buscar, no puede repetirse)
-const codigoRepetido = async (codigo, excluirId = null) => {
-  if (!codigo) return null;
-  const r = await pool.query(
-    `SELECT id, CONCAT_WS(' ', nombre, apellido_paterno, apellido_materno) AS nombre FROM pacientes
-     WHERE UPPER(TRIM(codigo_alternativo)) = $1 AND ($2::text IS NULL OR id::text <> $2::text) LIMIT 1`,
-    [codigo, excluirId == null ? null : String(excluirId)]);
-  return r.rows[0] || null;
+// Otro paciente con el mismo código, o con el mismo número COEX/INT (sirve para buscar, no puede repetirse)
+const codigoRepetido = (codigo, excluirId = null, db = pool) => codigosPaciente.repetido(db, codigo, excluirId);
+const avisoCodigo = (codigo, otro) => {
+  const quien = otro.nombre || `el paciente ${otro.id}`;
+  const suyo = String(otro.codigo_alternativo || '').trim().toUpperCase();
+  return suyo && suyo !== codigo
+    ? `El número de ${codigo} ya lo tiene ${quien} (${suyo})`
+    : `El código interno ${codigo} ya lo tiene ${quien}`;
 };
-const avisoCodigo = (codigo, otro) => `El código interno ${codigo} ya lo tiene ${otro.nombre || `el paciente ${otro.id}`}`;
 
 // Internamiento: si es reingreso y su fecha. Sin el dato (formularios viejos) no se toca nada.
 const reingreso = (body) => {
@@ -159,12 +159,27 @@ const createPaciente = async (req, res) => {
     // El ID lo pone la base si la columna tiene secuencia (producción: número); si no, se genera uno de texto
     if (!(await idAutomatico())) campos.unshift(['id', `PAC_${Date.now()}_${Math.floor(Math.random() * 1000)}`]);
 
-    const result = await pool.query(
-      `INSERT INTO pacientes (${campos.map(([c]) => c).join(', ')}, estado, created_at, updated_at)
-       VALUES (${campos.map(([, , tipo], i) => `$${i + 1}${tipo ? `::${tipo}` : ''}`).join(', ')}, 'activo', NOW(), NOW())
-       RETURNING *`,
-      campos.map(([, valor]) => valor)
-    );
+    // Sin código escrito: el siguiente del correlativo, COEX o INT según de dónde se crea el paciente
+    const client = await pool.connect();
+    let result;
+    try {
+      await client.query('BEGIN');
+      if (!codigo) {
+        campos.find(([c]) => c === 'codigo_alternativo')[1] = await codigosPaciente.siguiente(client, codigosPaciente.prefijoPara(req.body));
+      }
+      result = await client.query(
+        `INSERT INTO pacientes (${campos.map(([c]) => c).join(', ')}, estado, created_at, updated_at)
+         VALUES (${campos.map(([, , tipo], i) => `$${i + 1}${tipo ? `::${tipo}` : ''}`).join(', ')}, 'activo', NOW(), NOW())
+         RETURNING *`,
+        campos.map(([, valor]) => valor)
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
 
     res.status(201).json({
       message: 'Paciente creado exitosamente',
@@ -205,11 +220,13 @@ const updatePaciente = async (req, res) => {
     console.log('\n✅ updatePaciente() iniciado para ID:', id);
 
     // Verificar que el paciente existe
-    const existing = await pool.query('SELECT id FROM pacientes WHERE id = $1', [id]);
+    const existing = await pool.query('SELECT id, codigo_alternativo FROM pacientes WHERE id = $1', [id]);
     if (existing.rows.length === 0) {
       return res.status(404).json({ error: 'Paciente no encontrado' });
     }
-    const otroConCodigo = await codigoRepetido(codigo, id);
+    // Solo se revisa si cambió: un código viejo que ya venía repetido no impide guardar otros datos del paciente
+    const codigoAnterior = codigoInterno({ codigo_alternativo: existing.rows[0].codigo_alternativo });
+    const otroConCodigo = codigo && codigo !== codigoAnterior ? await codigoRepetido(codigo, id) : null;
     if (otroConCodigo) return res.status(409).json({ error: avisoCodigo(codigo, otroConCodigo) });
 
     // Calcular edad si se proporciona fecha_nacimiento

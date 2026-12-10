@@ -2060,6 +2060,9 @@ function switchPacientTab(tabName) {
     if (tabName === 'cotizaciones' && typeof PacientesModule !== 'undefined') {
         PacientesModule.cargarCotizacionesFicha();
     }
+    if (tabName === 'citas' && typeof PacientesModule !== 'undefined') {
+        PacientesModule.cargarCitasFicha();
+    }
 }
 
 // Ficha del paciente: con internamiento la fecha es "de internamiento"; si es reingreso,

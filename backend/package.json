@@ -31,6 +31,8 @@
     "migrate:historia-ingreso": "node run-historia-ingreso-migration.js",
     "migrate:cita-cobro": "node run-cita-cobro-migration.js",
     "migrate:horario-semanal": "node run-horario-semanal-migration.js",
+    "migrate:ingreso-hospitalario": "node run-ingreso-hospitalario-migration.js",
+    "migrate:agenda-especialidades": "node run-agenda-especialidades-migration.js",
     "migrate:articulos-stock": "node run-articulos-stock-migration.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },

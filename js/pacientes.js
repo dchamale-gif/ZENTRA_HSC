@@ -306,7 +306,8 @@ const PacientesModule = {
         const pestañas = [
             { boton: 'pacientTabLaboratorios', panel: 'tab-laboratorios', modulos: ['laboratorios'], cargar: () => this.cargarLaboratoriosFicha() },
             { boton: 'pacientTabOrdenes', panel: 'tab-ordenesMedicas', modulos: ['ordenes_medicas', 'ordenes_enfermeria'], cargar: () => this.cargarOrdenesFicha() },
-            { boton: 'pacientTabCotizaciones', panel: 'tab-cotizaciones', modulos: ['cotizaciones', 'cotizacion_paciente'], cargar: () => this.cargarCotizacionesFicha() }
+            { boton: 'pacientTabCotizaciones', panel: 'tab-cotizaciones', modulos: ['cotizaciones', 'cotizacion_paciente'], cargar: () => this.cargarCotizacionesFicha() },
+            { boton: 'pacientTabCitas', panel: 'tab-citas', modulos: ['agenda'], cargar: () => this.cargarCitasFicha() }
         ];
         pestañas.forEach(({ boton, panel, modulos, cargar }) => {
             const tab = document.getElementById(boton);
@@ -457,7 +458,28 @@ const PacientesModule = {
     },
 
     // Guardar paciente
+    // La ficha queda abierta después de guardar: solo se avisa y se puede seguir en otras pestañas
     async savePacient() {
+        if (this.guardandoFicha) return;
+        const boton = document.getElementById('savePacientBtn');
+        const textoBoton = boton?.textContent;
+        this.guardandoFicha = true;
+        if (boton) {
+            boton.disabled = true;
+            boton.textContent = 'Guardando…';
+        }
+        try {
+            await this.guardarFicha();
+        } finally {
+            this.guardandoFicha = false;
+            if (boton) {
+                boton.disabled = false;
+                boton.textContent = textoBoton;
+            }
+        }
+    },
+
+    async guardarFicha() {
         console.log('%c🔴 INICIO savePacient()', 'color: red; font-weight: bold; font-size: 14px;');
         
         const form = document.getElementById('editPacientForm');
@@ -618,12 +640,10 @@ const PacientesModule = {
                     this.state.pacientes[index] = { ...this.state.pacientes[index], ...result };
                     console.log('✅ Paciente actualizado en estado local');
                 }
-                this.showNotification('✅ Paciente actualizado correctamente', 'success');
             } else {
                 // Crear nuevo paciente
                 this.state.pacientes.push(result);
                 console.log('✅ Paciente creado en estado local');
-                this.showNotification('✅ Paciente creado correctamente', 'success');
             }
 
             // Guardar en localStorage
@@ -801,6 +821,7 @@ const PacientesModule = {
             }
 
             // Guardar documentos del paciente desde almacenamiento temporal
+            const habiaDocumentos = Object.keys(this.documentosTemporales).length > 0 || (this.documentosEliminados || []).length > 0;
             if (Object.keys(this.documentosTemporales).length > 0) {
                 console.log('📸 Guardando documentos temporales...');
                 console.log('documentosTemporales:', this.documentosTemporales);
@@ -864,9 +885,28 @@ const PacientesModule = {
             }
             this.documentosEliminados = [];
 
-            // Cerrar modal y recargar datos
-            this.closePacientModal();
-            await this.loadData(); // Recargar desde BD
+            // La ficha sigue abierta: desde ahora es la de este paciente (guardar otra vez actualiza, no crea otro)
+            document.getElementById('pacientId').value = pacienteId;
+            const codigo = document.getElementById('pacientCodigoInterno');
+            if (codigo && result.codigo_alternativo !== undefined) codigo.value = result.codigo_alternativo || '';
+            // Las fotos recién subidas ya tienen id: volver a leerlas para poder quitarlas después
+            if (habiaDocumentos && pacienteId) await this.cargarDocumentosFicha(pacienteId);
+            const quien = [result.nombre, result.apellido_paterno].filter(Boolean).join(' ');
+            this.showNotification(id
+                ? `✅ Cambios guardados${quien ? ` · ${quien}` : ''}`
+                : `✅ Paciente creado${result.codigo_alternativo ? ` con el código ${result.codigo_alternativo}` : ''}. Puede seguir llenando la ficha.`, 'success');
+            // Un paciente nuevo ya puede ver sus citas, órdenes, laboratorios y cotizaciones
+            if (!id) {
+                const activa = document.querySelector('#pacientModal .tab-content.active')?.id;
+                const cargas = {
+                    'tab-citas': () => this.cargarCitasFicha(),
+                    'tab-laboratorios': () => this.cargarLaboratoriosFicha(),
+                    'tab-ordenesMedicas': () => this.cargarOrdenesFicha(),
+                    'tab-cotizaciones': () => this.cargarCotizacionesFicha()
+                };
+                cargas[activa]?.();
+            }
+            await this.loadData(); // Recargar el listado desde BD
             
             console.log('%c🎉 SAVEPACIENT COMPLETADO EXITOSAMENTE', 'color: green; font-weight: bold; font-size: 14px;');
         } catch (error) {
@@ -1201,42 +1241,7 @@ const PacientesModule = {
             }
 
             // Cargar documentos del paciente
-            try {
-                const token = authManager.getToken();
-                const documentosResponse = await fetch(`${authManager.apiBaseUrl}/api/documentos-paciente/${pacient.id}`, {
-                    headers: { 'Authorization': `Bearer ${token}` }
-                });
-                if (documentosResponse.ok) {
-                    const documentos = await documentosResponse.json();
-                    
-                    // Limpiar documentos temporales
-                    this.documentosTemporales = {};
-                    
-                    // Cargar documentos en el almacenamiento temporal para mostrar en galería
-                    if (documentos && documentos.length > 0) {
-                        documentos.forEach(doc => {
-                            if (!this.documentosTemporales[doc.categoria]) {
-                                this.documentosTemporales[doc.categoria] = [];
-                            }
-                            this.documentosTemporales[doc.categoria].push(doc);
-                        });
-                        console.log(`✅ ${documentos.length} documentos cargados`);
-                    }
-                    // Siempre, para no dejar en pantalla las fotos del paciente anterior
-                    this.renderDocumentGallery();
-
-                    console.log('✅ Documentos del paciente cargados');
-                } else if (documentosResponse.status === 404) {
-                    console.log('ℹ️ Sin documentos registrados');
-                    this.documentosTemporales = {};
-                    const gallery = document.getElementById('pacientDocumentsGallery');
-                    if (gallery) {
-                        gallery.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: #999;">No hay documentos cargados</p>';
-                    }
-                }
-            } catch (e) {
-                console.warn('⚠️ Error cargando documentos (no crítico):', e.message);
-            }
+            await this.cargarDocumentosFicha(pacient.id);
             
             console.log('✅ TODOS LOS CAMPOS LLENADOS CORRECTAMENTE');
         } catch(error) {
@@ -2083,6 +2088,112 @@ const PacientesModule = {
             notification.classList.remove('show');
             setTimeout(() => notification.remove(), 300);
         }, 3000);
+    },
+
+    // Galería de fotos y documentos de la ficha (/api/documentos-paciente)
+    async cargarDocumentosFicha(pacienteId) {
+        try {
+            const documentosResponse = await fetch(`${authManager.apiBaseUrl}/api/documentos-paciente/${encodeURIComponent(pacienteId)}`, {
+                headers: { 'Authorization': `Bearer ${authManager.getToken()}` }
+            });
+            if (documentosResponse.ok) {
+                const documentos = await documentosResponse.json();
+                this.documentosTemporales = {};
+                (documentos || []).forEach(doc => {
+                    if (!this.documentosTemporales[doc.categoria]) this.documentosTemporales[doc.categoria] = [];
+                    this.documentosTemporales[doc.categoria].push(doc);
+                });
+                // Siempre, para no dejar en pantalla las fotos del paciente anterior
+                this.renderDocumentGallery();
+            } else if (documentosResponse.status === 404) {
+                this.documentosTemporales = {};
+                const gallery = document.getElementById('pacientDocumentsGallery');
+                if (gallery) gallery.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: #999;">No hay documentos cargados</p>';
+            }
+        } catch (e) {
+            console.warn('⚠️ Error cargando documentos (no crítico):', e.message);
+        }
+    },
+
+    // Pestaña Citas de la ficha: todas las citas del paciente en la Agenda, la más reciente primero
+    async cargarCitasFicha() {
+        const contenedor = document.getElementById('pacientCitas');
+        if (!contenedor) return;
+        const id = document.getElementById('pacientId').value;
+        if (!id) {
+            contenedor.innerHTML = '<div class="cot-vacio"><p>Guarde primero al paciente para ver sus citas.</p></div>';
+            return;
+        }
+        contenedor.innerHTML = '<p class="ficha-citas-cargando" role="status"><i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Cargando citas…</p>';
+        try {
+            const respuesta = await fetch(`${authManager.apiBaseUrl}/api/appointments?paciente_id=${encodeURIComponent(id)}`, {
+                headers: { 'Authorization': `Bearer ${authManager.getToken()}` }
+            });
+            const datos = await respuesta.json().catch(() => ({}));
+            if (!respuesta.ok || datos.success === false) throw new Error(datos.message || `Error ${respuesta.status}`);
+            // Si mientras tanto se abrió otro paciente, no mostrar estas citas
+            if (document.getElementById('pacientId').value !== id) return;
+            this.renderCitasFicha(contenedor, datos.data || []);
+        } catch (e) {
+            contenedor.innerHTML = `<div class="cot-vacio"><p>No se pudieron cargar las citas: ${escapeHtml(e.message)}</p>
+                <button type="button" class="btn btn-secondary btn-small" onclick="PacientesModule.cargarCitasFicha()">Reintentar</button></div>`;
+        }
+    },
+
+    renderCitasFicha(contenedor, citas) {
+        if (!citas.length) {
+            contenedor.innerHTML = '<div class="cot-vacio"><p>Este paciente no tiene citas en la agenda.</p></div>';
+            return;
+        }
+        const ahora = new Date();
+        const hoy = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`;
+        const ESTADOS = { pendiente: 'Pendiente', activo: 'Pendiente', confirmada: 'Confirmada', atendida: 'Atendida', cancelada: 'Cancelada' };
+        const lista = citas.map(c => {
+            const fecha = String(c.fecha || '').slice(0, 10);
+            const estado = String(c.estado || 'pendiente').toLowerCase();
+            return { ...c, fecha, horaCorta: String(c.hora || '').slice(0, 5), estado, proxima: fecha >= hoy && ['pendiente', 'activo', 'confirmada'].includes(estado) };
+        }).sort((a, b) => `${b.fecha} ${b.horaCorta}`.localeCompare(`${a.fecha} ${a.horaCorta}`));
+
+        const cuenta = (f) => lista.filter(f).length;
+        const resumen = [
+            [lista.length, 'Citas en total'],
+            [cuenta(c => c.estado === 'atendida'), 'Atendidas'],
+            [cuenta(c => c.proxima), 'Próximas'],
+            [cuenta(c => c.estado === 'cancelada'), 'Canceladas'],
+            [cuenta(c => /NO VINO/i.test(c.motivo_cancelacion || '')), 'No vino']
+        ];
+        const fechaTexto = (f) => (typeof formatFecha === 'function' ? formatFecha(f) : f);
+        const detalle = (c) => {
+            const partes = [];
+            if (c.diagnostico) partes.push(`<span>${escapeHtml(c.diagnostico)}</span>`);
+            if (c.estado === 'cancelada' && c.motivo_cancelacion) {
+                const quien = [c.cancelada_por, c.cancelada_en && typeof formatFechaHora === 'function' ? formatFechaHora(c.cancelada_en) : ''].filter(Boolean).join(' · ');
+                partes.push(`<span class="ficha-cita-motivo"><i class="fas fa-ban" aria-hidden="true"></i> ${escapeHtml(c.motivo_cancelacion)}${quien ? ` <small>(${escapeHtml(quien)})</small>` : ''}</span>`);
+            }
+            if (c.venta_id) partes.push(`<span class="ficha-cita-nota"><i class="fas fa-receipt" aria-hidden="true"></i> Cobrada${c.numero_venta ? ` · ${escapeHtml(c.numero_venta)}` : ''}</span>`);
+            else if (c.estado === 'atendida' && 'venta_id' in c) partes.push('<span class="ficha-cita-nota ficha-cita-pendiente">Cobro pendiente</span>');
+            if (c.hospitalizacion_id) partes.push(`<span class="ficha-cita-nota"><i class="fas fa-bed" aria-hidden="true"></i> ${c.hospitalizacion_estado === 'activa' ? 'Hospitalizado' : 'Ingresó (ya con alta)'}</span>`);
+            return partes.join('') || '<span class="ficha-cita-vacio">—</span>';
+        };
+
+        contenedor.innerHTML = `
+            <div class="pac-cot-resumen">${resumen.map(([n, t]) => `<div><strong>${n}</strong><span>${t}</span></div>`).join('')}</div>
+            <div class="table-responsive">
+                <table class="data-table ficha-citas-tabla">
+                    <thead><tr><th scope="col">Fecha</th><th scope="col">Hora</th><th scope="col">Médico</th><th scope="col">Especialidad</th><th scope="col">Estado</th><th scope="col">Detalle</th></tr></thead>
+                    <tbody>
+                        ${lista.map(c => `
+                            <tr${c.proxima ? ' class="ficha-cita-proxima"' : ''}>
+                                <td>${escapeHtml(fechaTexto(c.fecha))}${c.proxima ? ' <span class="ficha-cita-etiqueta">Próxima</span>' : ''}</td>
+                                <td>${escapeHtml(c.horaCorta)}</td>
+                                <td>${escapeHtml(c.doctor_nombre || '—')}</td>
+                                <td>${escapeHtml(c.especialidad || '—')}</td>
+                                <td><span class="ficha-cita-estado fce-${c.estado === 'activo' ? 'pendiente' : escapeHtml(c.estado)}">${escapeHtml(ESTADOS[c.estado] || c.estado)}</span></td>
+                                <td class="ficha-cita-detalle">${detalle(c)}</td>
+                            </tr>`).join('')}
+                    </tbody>
+                </table>
+            </div>`;
     },
 
     // Pestaña Laboratorios de la ficha: mismos datos que Acciones → Laboratorios (/api/laboratorios)

@@ -1401,6 +1401,8 @@ const PersonalModule = crearModuloPersonal({
         normalizar: (personal) => ({
             especialidad: personal.especialidad || '',
             especialidadId: Number(personal.especialidad_id ?? personal.especialidadId),
+            especialidadSecundariaId: Number(personal.especialidad_secundaria_id ?? personal.especialidadSecundariaId) || null,
+            especialidadSecundaria: personal.especialidad_secundaria ?? personal.especialidadSecundaria ?? '',
             numeroColegiado: personal.numero_colegiado ?? personal.numeroColegiado ?? personal.licencia_profesional ?? personal.licenciaProf ?? ''
         }),
         async cargarCatalogos(modulo, token) {
@@ -1410,37 +1412,44 @@ const PersonalModule = crearModuloPersonal({
             modulo.state.especialidades = (data.especialidades || []).map(e => ({ ...e, id: Number(e.id) }));
         },
         textoBusqueda: (p) => p.numeroColegiado || '',
-        filtrar: (p, valor) => p.especialidadId == valor,
-        resumen: (p) => p.especialidad || 'Sin especialidad',
+        filtrar: (p, valor) => p.especialidadId == valor || p.especialidadSecundariaId == valor,
+        resumen: (p) => [p.especialidad, p.especialidadSecundaria].filter(Boolean).join(' / ') || 'Sin especialidad',
         columnas: [
             {
                 titulo: 'Especialidad',
                 celda: (p, m) => {
                     const especialidad = m.state.especialidades.find(e => e.id == p.especialidadId);
-                    return `<span style="background: #f0f4f8; color: #667eea; padding: 4px 8px; border-radius: 3px; font-size: 12px;">${m.escapeHTML(especialidad?.nombre || 'Sin especialidad')}</span>`;
+                    const segunda = p.especialidadSecundariaId ? m.state.especialidades.find(e => e.id == p.especialidadSecundariaId) : null;
+                    return [especialidad?.nombre || 'Sin especialidad', segunda?.nombre || p.especialidadSecundaria]
+                        .filter(Boolean)
+                        .map(n => `<span style="display: inline-block; margin: 1px 0; background: #f0f4f8; color: #667eea; padding: 4px 8px; border-radius: 3px; font-size: 12px;">${m.escapeHTML(n)}</span>`).join(' ');
                 }
             },
             { titulo: 'Colegiado', celda: (p, m) => `<small>${m.escapeHTML(p.numeroColegiado || 'N/A')}</small>` }
         ],
         detalle: (p, m) => [
-            { titulo: 'Especialidad', valor: m.escapeHTML(p.especialidad) },
+            { titulo: 'Especialidad', valor: m.escapeHTML([p.especialidad, p.especialidadSecundaria].filter(Boolean).join(' / ')) },
             { titulo: 'Número de Colegiado', valor: m.escapeHTML(p.numeroColegiado) }
         ],
         limpiar(modulo) {
             this.cargarSelect(modulo);
             document.getElementById('personalEspecialidad').value = '';
+            document.getElementById('personalEspecialidad2').value = '';
             document.getElementById('personalColegiado').value = '';
         },
         llenar(modulo, p) {
             this.cargarSelect(modulo);
             document.getElementById('personalEspecialidad').value = p.especialidadId;
+            document.getElementById('personalEspecialidad2').value = p.especialidadSecundariaId ? String(p.especialidadSecundariaId) : '';
             document.getElementById('personalColegiado').value = p.numeroColegiado;
         },
         cargarSelect(modulo) {
             const select = document.getElementById('personalEspecialidad');
             if (!select) return;
-            select.innerHTML = '<option value="">-- Selecciona especialidad --</option>' +
-                modulo.state.especialidades.map(e => `<option value="${e.id}">${modulo.escapeHTML(e.nombre)}</option>`).join('');
+            const opciones = modulo.state.especialidades.map(e => `<option value="${e.id}">${modulo.escapeHTML(e.nombre)}</option>`).join('');
+            select.innerHTML = '<option value="">-- Selecciona especialidad --</option>' + opciones;
+            const segunda = document.getElementById('personalEspecialidad2');
+            if (segunda) segunda.innerHTML = '<option value="">Ninguna</option>' + opciones;
         },
         leer(modulo, personalId) {
             const especialidadId = document.getElementById('personalEspecialidad')?.value;
@@ -1451,7 +1460,9 @@ const PersonalModule = crearModuloPersonal({
             const repetido = modulo.state.personal.some(p =>
                 p.numeroColegiado === numeroColegiado && String(p.id) !== String(personalId));
             if (repetido) return { error: 'Este número de colegiado ya está registrado' };
-            return { valores: { especialidad_id: Number(especialidadId), numero_colegiado: numeroColegiado } };
+            const segunda = document.getElementById('personalEspecialidad2')?.value;
+            if (segunda && segunda === especialidadId) return { error: 'La segunda especialidad debe ser distinta de la principal' };
+            return { valores: { especialidad_id: Number(especialidadId), numero_colegiado: numeroColegiado, especialidad_secundaria_id: segunda ? Number(segunda) : null } };
         }
     }
 });

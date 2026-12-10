@@ -42,6 +42,11 @@ router.post('/:id/salida', (req, res) => {
     appointmentsController.darSalida(req, res);
 });
 
+// Cancelar con motivo (no se borra)
+router.post('/:id/cancelar', (req, res) => {
+    appointmentsController.cancelarCita(req, res);
+});
+
 // Eliminar cita
 router.delete('/:id', (req, res) => {
     appointmentsController.deleteAppointment(req, res);

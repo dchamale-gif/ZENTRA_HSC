@@ -16,7 +16,20 @@ const personalMedicoController = crearControladorPersonal({
       if (!String(body.numero_colegiado || '').trim()) return { error: 'El número de colegiado es obligatorio' };
       return { valores: { especialidad_id: body.especialidad_id, numero_colegiado: String(body.numero_colegiado).trim() } };
     },
-    duplicado: 'El número de colegiado, el email o el DPI ya están registrados'
+    duplicado: 'El número de colegiado, el email o el DPI ya están registrados',
+    // Segunda especialidad (npm run migrate:agenda-especialidades)
+    opcional: {
+      columna: 'especialidad_secundaria_id',
+      select: 'pm.especialidad_secundaria_id, em2.nombre AS especialidad_secundaria',
+      join: 'LEFT JOIN especialidades_medicas em2 ON em2.id = pm.especialidad_secundaria_id',
+      leer: (body, columnas) => {
+        // Solo se toca si el formulario la manda; igual a la principal = ninguna
+        if (!Object.prototype.hasOwnProperty.call(body, 'especialidad_secundaria_id')) return {};
+        const id = Number(body.especialidad_secundaria_id);
+        const valida = Number.isInteger(id) && id > 0 && String(id) !== String(columnas.especialidad_id);
+        return { especialidad_secundaria_id: valida ? id : null };
+      }
+    }
   }
 });
 
