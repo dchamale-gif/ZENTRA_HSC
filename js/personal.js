@@ -1264,7 +1264,12 @@ const crearModuloPersonal = (cfg) => {
                     method: 'DELETE',
                     headers: { Authorization: `Bearer ${token}` }
                 });
-                const data = await response.json();
+                const data = await response.json().catch(() => ({}));
+                // Tiene citas u otros registros: no se borra, se ofrece desactivarlo
+                if (response.status === 409 && data.codigo === 'TIENE_REGISTROS') {
+                    if (confirm(`${data.error}\n\n¿Abrir su ficha para cambiar el estado?`)) this.editarPersonal(personalId);
+                    return;
+                }
                 if (!response.ok) throw new Error(data.error || `Error ${response.status}`);
 
                 this.state.personal = this.state.personal.filter(p => String(p.id) !== String(personalId));

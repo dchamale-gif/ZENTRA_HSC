@@ -250,6 +250,38 @@ const crearControladorPersonal = (cfg) => {
     res.status(500).json({ error: `No se pudo ${contexto}` });
   };
 
+  // Qué registros impiden borrar a la persona (llaves foráneas sin ON DELETE): "tiene 12 citas en la agenda"
+  const COMO_DESACTIVAR = 'Para que ya no aparezca, edítelo y cambie su estado a Inactivo: su historial se conserva.';
+  const NOMBRES_REGISTROS = {
+    historia_clinica: ['cita en la agenda', 'citas en la agenda'],
+    historias_clinicas: ['historia clínica', 'historias clínicas'],
+    hospitalizaciones: ['hospitalización', 'hospitalizaciones'],
+    ordenes: ['orden médica', 'órdenes médicas']
+  };
+  const motivoNoBorrar = async (id) => {
+    const [persona, referencias] = await Promise.all([
+      pool.query(`SELECT TRIM(CONCAT_WS(' ', nombre, apellido_paterno)) AS nombre FROM ${tabla} WHERE id = $1`, [id]),
+      pool.query(
+        `SELECT c.conrelid::regclass::text AS tabla, a.attname AS columna
+           FROM pg_constraint c
+           JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+          WHERE c.contype = 'f' AND c.confrelid = $1::regclass AND c.confdeltype IN ('a', 'r')`,
+        [tabla]
+      )
+    ]);
+    const partes = [];
+    for (const { tabla: otra, columna } of referencias.rows) {
+      const { rows } = await pool.query(`SELECT COUNT(*)::int AS total FROM ${otra} WHERE "${columna.replace(/"/g, '""')}" = $1`, [id]);
+      const total = rows[0].total;
+      if (!total) continue;
+      const [uno, varios] = NOMBRES_REGISTROS[otra.replace(/^public\./, '').replace(/"/g, '')] || ['registro', 'registros'];
+      partes.push(`${total} ${total === 1 ? uno : varios}`);
+    }
+    const quien = persona.rows[0]?.nombre || `este ${cfg.etiqueta.toLowerCase()}`;
+    const tiene = partes.length ? partes.join(', ').replace(/, ([^,]*)$/, ' y $1') : 'registros asociados';
+    return `No se puede eliminar a ${quien}: tiene ${tiene}. ${COMO_DESACTIVAR}`;
+  };
+
   const exigirMigracion = async () => {
     if (!(await disponible()) || !(await migracionLista())) throw errorConEstado(MIGRACION_PENDIENTE, 503);
   };
@@ -508,6 +540,14 @@ const crearControladorPersonal = (cfg) => {
         if (result.rows.length === 0) return res.status(404).json({ error: noEncontrado });
         res.json({ message: `${cfg.etiqueta} eliminado` });
       } catch (error) {
+        // Tiene citas u otros registros: se explica qué tiene y cómo dejarlo de usar sin borrarlo
+        if (error.code === '23503') {
+          try {
+            return res.status(409).json({ error: await motivoNoBorrar(req.params.id), codigo: 'TIENE_REGISTROS' });
+          } catch (e) {
+            return res.status(409).json({ error: `No se puede eliminar: tiene registros asociados. ${COMO_DESACTIVAR}`, codigo: 'TIENE_REGISTROS' });
+          }
+        }
         responder(res, 'eliminar', error);
       }
     }
