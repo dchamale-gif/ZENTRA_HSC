@@ -62,7 +62,8 @@ const repetido = async (db, codigo, excluirId = null) => {
 const prefijoPara = (body = {}) => {
   const origen = String(body.origen || '').toUpperCase();
   if (PREFIJOS.includes(origen)) return origen;
-  return body.tipo_servicio === 'internamiento' ? 'INT' : 'COEX';
+  // tipo_servicio puede traer varios separados por coma
+  return String(body.tipo_servicio || '').split(',').map(t => t.trim()).includes('internamiento') ? 'INT' : 'COEX';
 };
 
 /**

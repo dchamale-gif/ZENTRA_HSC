@@ -163,7 +163,7 @@ const FacturacionMejorada = {
 
             // Filtro por tipo de servicio
             const coincideTipo = !this.state.filtros.tipo_servicio || 
-                p.tipoServicio === this.state.filtros.tipo_servicio;
+                TiposServicio.tiene(p.tipoServicio, this.state.filtros.tipo_servicio);
 
             // Filtro por fecha de registro
             let coincideFecha = true;
@@ -183,7 +183,7 @@ const FacturacionMejorada = {
         const html = resultados.map(p => {
             const edad = p.edad || this.calcularEdad(p.fechaNacimiento);
             const fechaNac = this.formatearFecha(p.fechaNacimiento);
-            const tipoServ = p.tipoServicio || 'No especificado';
+            const tipoServ = TiposServicio.texto(p.tipoServicio, false, 'No especificado');
             const estado = p.estadoCivil || 'No especificado';
             const prof = p.profesion || 'No especificado';
             const ocup = p.ocupacion || 'No especificado';
@@ -202,7 +202,7 @@ const FacturacionMejorada = {
                     <div>
                         <span class="dato"><strong>F. Nacimiento:</strong> ${fechaNac}</span>
                         <span class="dato"><strong>Estado:</strong> ${estado}</span>
-                        <span class="dato"><strong>Tipo Servicio:</strong> <strong style="color: #3498db;">${tipoServ}</strong></span>
+                        <span class="dato"><strong>Tipo Servicio:</strong> <strong style="color: #3498db;">${String(tipoServ).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))}</strong></span>
                     </div>
                     <div>
                         <span class="dato"><strong>Profesión:</strong> ${prof}</span>

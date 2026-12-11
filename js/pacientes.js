@@ -543,13 +543,13 @@ const PacientesModule = {
                     if (val === 'no') return false;
                     return null;
                 })(),
-                tipoServicio: document.getElementById('pacientTipoServicio').value || null,
+                tipoServicio: TiposServicio.unir(TiposServicio.leerFicha()),
                 clasificacion: document.getElementById('pacientClasificacion').value || null,
                 segmentoCOEX: document.getElementById('pacientCOEXSegmento').value || null,
                 fechaPrimerConsulta: document.getElementById('fechaPrimerConsulta').value || null,
                 // Solo con internamiento: primer internamiento o reingreso (con su fecha)
                 ...(() => {
-                    const esReingreso = document.getElementById('pacientTipoServicio').value === 'internamiento'
+                    const esReingreso = TiposServicio.leerFicha().includes('internamiento')
                         && document.getElementById('pacientTipoIngreso')?.value === 'reingreso';
                     return { esReingreso, fechaReingreso: esReingreso ? (document.getElementById('fechaReingreso').value || null) : null };
                 })(),
@@ -1094,11 +1094,7 @@ const PacientesModule = {
             fillField('pacientEmail', pacient.email);
             
             // Tipo de servicio
-            const tipoServicioSelect = document.getElementById('pacientTipoServicio');
-            if (tipoServicioSelect) {
-                tipoServicioSelect.value = pacient.tipoServicio || '';
-                console.log(`✓ pacientTipoServicio = ${pacient.tipoServicio || '(vacío)'}`);
-            }
+            TiposServicio.ponerFicha(pacient.tipoServicio);
             
             // Clasificación
             const clasificacionSelect = document.getElementById('pacientClasificacion');
@@ -1706,7 +1702,7 @@ const PacientesModule = {
 
         // FILTRO POR TIPO DE SERVICIO
         if (this.state.filtroTipoServicio) {
-            filtered = filtered.filter(p => p.tipoServicio === this.state.filtroTipoServicio);
+            filtered = filtered.filter(p => TiposServicio.tiene(p.tipoServicio, this.state.filtroTipoServicio));
         }
 
         // FILTRO POR FECHA
@@ -2004,7 +2000,7 @@ const PacientesModule = {
                         <p><strong>Profesión:</strong> ${pacient.profesion || 'N/A'}</p>
                         <p><strong>Ocupación:</strong> ${pacient.ocupacion || 'N/A'}</p>
                         <p><strong>Grado Académico:</strong> ${pacient.gradoAcademico || 'N/A'}</p>
-                        <p><strong>Tipo de Servicio:</strong> ${pacient.tipoServicio || 'N/A'}</p>
+                        <p><strong>Tipo de Servicio:</strong> ${escapeHtml(TiposServicio.texto(pacient.tipoServicio, false, 'N/A'))}</p>
                     </div>
 
                     <div>
@@ -2018,8 +2014,8 @@ const PacientesModule = {
 
                     <div>
                         <h4 style="border-bottom: 2px solid #3498db; padding-bottom: 10px; margin-bottom: 10px;">Información de Consulta</h4>
-                        <p><strong>${pacient.tipoServicio === 'internamiento' ? (pacient.esReingreso ? 'Fecha del primer internamiento' : 'Fecha de internamiento') : 'Fecha Primera Consulta'}:</strong> ${pacient.fechaPrimerConsulta || 'N/A'}</p>
-                        ${pacient.tipoServicio === 'internamiento' && pacient.esReingreso ? `<p><strong>Fecha de reingreso:</strong> ${pacient.fechaReingreso || 'N/A'}</p>` : ''}
+                        <p><strong>${TiposServicio.tiene(pacient.tipoServicio, 'internamiento') ? (pacient.esReingreso ? 'Fecha del primer internamiento' : 'Fecha de internamiento') : 'Fecha Primera Consulta'}:</strong> ${pacient.fechaPrimerConsulta || 'N/A'}</p>
+                        ${TiposServicio.tiene(pacient.tipoServicio, 'internamiento') && pacient.esReingreso ? `<p><strong>Fecha de reingreso:</strong> ${pacient.fechaReingreso || 'N/A'}</p>` : ''}
                         <p><strong>Motivo de Consulta:</strong> ${pacient.motivoConsulta || 'N/A'}</p>
                         <p><strong>Referencia:</strong> ${pacient.referencia || 'N/A'}</p>
                         <p><strong>Registrado:</strong> ${pacient.fechaRegistro || 'N/A'}</p>
@@ -2408,9 +2404,15 @@ const PacientesModule = {
                     badgeText = '⚠️ COEX - Sin segmento';
                 }
                 break;
-            default:
+            default: {
+                // Tipos actuales (pueden ser varios): una etiqueta por cada uno
+                const tipos = TiposServicio.lista(tipoServicio);
+                if (tipos.length) {
+                    return tipos.map(t => `<span class="badge ${t === 'internamiento' ? 'badge-warning' : 'badge-info'}">${escapeHtml(TiposServicio.nombre(t, true))}</span>`).join(' ');
+                }
                 badgeClass += ' badge-secondary';
                 badgeText = 'No definido';
+            }
         }
 
         return `<span class="${badgeClass}">${badgeText}</span>`;

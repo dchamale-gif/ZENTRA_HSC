@@ -2575,7 +2575,7 @@ ${seccion('Datos del paciente', `<div class="datos">
     <div><span>Edad</span>${e(this.calculateAge(paciente.fechaNacimiento))} años</div>
     <div><span>Fecha de nacimiento</span>${fecha(paciente.fechaNacimiento)}</div>
     <div><span>Género</span>${e(paciente.genero || '—')}</div>
-    <div><span>Tipo de servicio</span>${e({ agudo: 'Agudo', cronico: 'Crónico', coex: 'COEX' }[paciente.tipoServicio] || paciente.tipoServicio || '—')}</div>
+    <div><span>Tipo de servicio</span>${e(TiposServicio.texto(paciente.tipoServicio, true, '—'))}</div>
     <div><span>Teléfono</span>${e(paciente.telefono || '—')}</div>
     <div><span>Email</span>${e(paciente.email || '—')}</div>
     <div><span>Municipio</span>${e(paciente.municipio || '—')}</div>

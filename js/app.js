@@ -2068,7 +2068,7 @@ function switchPacientTab(tabName) {
 // Ficha del paciente: con internamiento la fecha es "de internamiento"; si es reingreso,
 // la fecha del primer internamiento se conserva y se pide además la fecha de reingreso.
 function actualizarDatosIngreso() {
-    const internamiento = document.getElementById('pacientTipoServicio')?.value === 'internamiento';
+    const internamiento = TiposServicio.leerFicha().includes('internamiento');
     const reingreso = internamiento && document.getElementById('pacientTipoIngreso')?.value === 'reingreso';
     const poner = (id, texto) => { const el = document.getElementById(id); if (el) el.textContent = texto; };
     const mostrar = (id, visible) => { const el = document.getElementById(id); if (el) el.style.display = visible ? '' : 'none'; };
@@ -2081,7 +2081,8 @@ function actualizarDatosIngreso() {
 
 function toggleClasificacionPaciente() {
     actualizarDatosIngreso();
-    const tipoServicio = document.getElementById('pacientTipoServicio').value;
+    // Varios tipos a la vez: las secciones de Agudo/Crónico y COEX son de valores anteriores
+    const tipos = TiposServicio.leerFicha();
     const clasificacionGroup = document.getElementById('clasificacionAguoCronicoGroup');
     const coexGroup = document.getElementById('coexSegmentoGroup');
     const clasificacionSelect = document.getElementById('pacientClasificacion');
@@ -2092,7 +2093,7 @@ function toggleClasificacionPaciente() {
     const seccionCOEX = document.getElementById('seccionCOEX');
 
     // Mostrar u ocultar campo de clasificación para Agudo/Crónico
-    if (['agudo', 'cronico'].includes(tipoServicio)) {
+    if (tipos.some(t => ['agudo', 'cronico'].includes(t))) {
         clasificacionGroup.style.display = 'block';
         clasificacionSelect.required = true;
         coexGroup.style.display = 'none';
@@ -2104,7 +2105,7 @@ function toggleClasificacionPaciente() {
         if (seccionCOEX) seccionCOEX.style.display = 'none';
     }
     // Mostrar u ocultar campo de segmento para COEX
-    else if (tipoServicio === 'coex') {
+    else if (tipos.includes('coex')) {
         coexGroup.style.display = 'block';
         coexSegmento.required = true;
         clasificacionGroup.style.display = 'none';

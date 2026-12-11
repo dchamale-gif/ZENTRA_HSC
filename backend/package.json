@@ -34,6 +34,7 @@
     "migrate:ingreso-hospitalario": "node run-ingreso-hospitalario-migration.js",
     "migrate:agenda-especialidades": "node run-agenda-especialidades-migration.js",
     "migrate:articulos-stock": "node run-articulos-stock-migration.js",
+    "migrate:tipo-servicio": "node run-tipo-servicio-migration.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": ["hospital", "medical", "api"],

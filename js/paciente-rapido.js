@@ -16,7 +16,7 @@ const PacienteRapido = {
         { clave: 'email', texto: 'Correo electrónico', tipo: 'email', api: 'email' },
         { clave: 'direccion', texto: 'Dirección', api: 'direccion' },
         { clave: 'municipio', texto: 'Municipio', api: 'municipio' },
-        { clave: 'tipoServicio', texto: 'Tipo de servicio', tipo: 'select', api: 'tipo_servicio', opciones: 'tipoServicio' },
+        { clave: 'tipoServicio', texto: 'Tipo de servicio', tipo: 'casillas', api: 'tipo_servicio', opciones: 'tipoServicio' },
         { clave: 'motivoConsulta', texto: 'Motivo de consulta', tipo: 'textarea', api: 'motivo_consulta' }
     ],
 
@@ -56,8 +56,7 @@ const PacienteRapido = {
     // Opciones de "Tipo de servicio": las mismas de la ficha del paciente
     opcionesDe(campo) {
         if (Array.isArray(campo.opciones)) return campo.opciones;
-        return [...document.querySelectorAll('#pacientTipoServicio option')]
-            .filter(o => o.value).map(o => [o.value, o.textContent.trim()]);
+        return TiposServicio.OPCIONES;
     },
 
     pacientes() {
@@ -102,17 +101,22 @@ const PacienteRapido = {
         const campoHtml = (c) => {
             const id = `pr_${c.clave}`;
             const req = c.obligatorio ? ' required aria-required="true"' : '';
-            const etiqueta = `<label for="${id}">${this.e(c.texto)}${c.obligatorio ? ' <span class="required">*</span>' : ''}</label>`;
+            const etiqueta = c.tipo === 'casillas'
+                ? `<span class="pr-etiqueta" id="${id}_titulo">${this.e(c.texto)}${c.obligatorio ? ' <span class="required">*</span>' : ''}</span>`
+                : `<label for="${id}">${this.e(c.texto)}${c.obligatorio ? ' <span class="required">*</span>' : ''}</label>`;
             const valor = c.clave === 'apellidoMaterno' ? this.e(partes.materno) : '';
             let control;
             if (c.tipo === 'select') {
                 control = `<select id="${id}" class="form-input" data-pr="${c.clave}"${req}><option value="">Seleccionar…</option>${this.opcionesDe(c).map(([v, t]) => `<option value="${this.e(v)}">${this.e(t)}</option>`).join('')}</select>`;
+            } else if (c.tipo === 'casillas') {
+                // Se pueden marcar varios (p. ej. Psiquiatría y Psicología)
+                control = `<div id="${id}" class="checkbox-group pr-casillas" role="group" aria-labelledby="${id}_titulo" data-pr="${c.clave}" data-pr-casillas tabindex="-1">${this.opcionesDe(c).map(([v, t]) => `<label><input type="checkbox" value="${this.e(v)}"> ${this.e(t)}</label>`).join('')}</div>`;
             } else if (c.tipo === 'textarea') {
                 control = `<textarea id="${id}" class="form-input" rows="2" maxlength="500" data-pr="${c.clave}"${req}></textarea>`;
             } else {
                 control = `<input id="${id}" class="form-input" type="${c.tipo || 'text'}" data-pr="${c.clave}" value="${valor}" autocomplete="off"${c.modo ? ` inputmode="${c.modo}"` : ''}${c.clave === 'codigoInterno' ? ' maxlength="50"' : ''}${req}>`;
             }
-            return `<div class="form-group${c.tipo === 'textarea' ? ' pr-ancho' : ''}">${etiqueta}${control}</div>`;
+            return `<div class="form-group${['textarea', 'casillas'].includes(c.tipo) ? ' pr-ancho' : ''}">${etiqueta}${control}</div>`;
         };
         overlay.innerHTML = `
             <div class="modal-dialog pr-dialogo" role="dialog" aria-modal="true" aria-labelledby="prTitulo">
@@ -195,6 +199,10 @@ const PacienteRapido = {
     valores(overlay) {
         const v = {};
         overlay.querySelectorAll('[data-pr]').forEach(el => {
+            if (el.hasAttribute('data-pr-casillas')) {
+                v[el.dataset.pr] = TiposServicio.unir([...el.querySelectorAll('input:checked')].map(c => c.value)) || '';
+                return;
+            }
             // Solo los textos van en mayúsculas: las listas guardan su valor tal cual y el correo no se cambia
             const esTexto = el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && ['text', 'tel'].includes(el.type));
             v[el.dataset.pr] = esTexto ? el.value.trim().toLocaleUpperCase('es') : el.value.trim();

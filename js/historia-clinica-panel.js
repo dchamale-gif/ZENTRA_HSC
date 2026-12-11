@@ -189,8 +189,10 @@ const HistoriaPanelModule = {
         return this.TIPOS.find(t => t.valor === valor)?.texto || 'Consulta';
     },
 
-    tipoServicio(p) {
-        return { agudo: 'Agudo', cronico: 'Crónico', coex: 'COEX' }[p.tipoServicio] || '';
+    // Una etiqueta por cada tipo de servicio del paciente (puede tener varios)
+    etiquetasTipo(p) {
+        return TiposServicio.lista(p.tipoServicio)
+            .map(t => `<span class="hc2-tipo hc2-tipo-${this.e(t)}">${this.e(TiposServicio.nombre(t, true))}</span>`).join(' ');
     },
 
     // Edad cumplida a la fecha de la historia (no a hoy): una historia vieja muestra la edad de entonces
@@ -461,7 +463,7 @@ const HistoriaPanelModule = {
         const palabras = normalizar(texto).trim().split(/\s+/).filter(Boolean);
         return this.pacientesBase().filter(p => {
             if (estado === 'activos' && p.estado && p.estado !== 'activo') return false;
-            if (tipo && p.tipoServicio !== tipo) return false;
+            if (tipo && !TiposServicio.tiene(p.tipoServicio, tipo)) return false;
             if (this.state.filtroServidor && !this.state.resumen[String(p.id)]) return false;
             if (!palabras.length) return true;
             const texto = normalizar([p.codigoInterno, p.nombre, p.apellidoPaterno, p.apellidoMaterno, p.dpi, p.telefono].join(' '));
@@ -497,7 +499,7 @@ const HistoriaPanelModule = {
                 <button type="button" class="hc2-paciente${activo ? ' activo' : ''}" data-hc2-paciente="${this.e(p.id)}" aria-pressed="${activo}">
                     <span class="hc2-paciente-fila">
                         <strong>${codigo}${this.e(this.nombre(p))}</strong>
-                        ${this.tipoServicio(p) ? `<span class="hc2-tipo hc2-tipo-${this.e(p.tipoServicio)}">${this.tipoServicio(p)}</span>` : ''}
+                        ${this.etiquetasTipo(p)}
                     </span>
                     ${detalle ? `<small>${this.e(detalle)}</small>` : ''}
                     <small class="hc2-paciente-ultima">
@@ -640,7 +642,7 @@ const HistoriaPanelModule = {
                 ${p.foto ? `<img class="hc2-foto" src="${this.e(p.foto)}" alt="">` : `<span class="hc2-foto hc2-foto-vacia" aria-hidden="true">${this.e((p.nombre || '?').charAt(0))}${this.e((p.apellidoPaterno || '').charAt(0))}</span>`}
                 <div class="hc2-datos-nombre">
                     <h2>${this.e(this.nombre(p))}</h2>
-                    <p>${[this.tipoServicio(p), p.estado && p.estado !== 'activo' ? 'Inactivo' : ''].filter(Boolean).map(t => `<span class="hc2-tipo hc2-tipo-${this.e(p.tipoServicio)}">${t}</span>`).join(' ')}</p>
+                    <p>${[this.etiquetasTipo(p), p.estado && p.estado !== 'activo' ? '<span class="hc2-tipo">Inactivo</span>' : ''].filter(Boolean).join(' ')}</p>
                 </div>
                 ${Permisos.puede('caratula') ? '<button type="button" class="btn btn-secondary btn-small" data-hc2="ficha"><i class="fas fa-id-card" aria-hidden="true"></i> Ver ficha</button>' : ''}
             </div>
@@ -1753,7 +1755,7 @@ const HistoriaPanelModule = {
     tipoSugerido() {
         const p = this.paciente() || {};
         if (this.state.historias.some(h => ['ingreso', 'reingreso'].includes(h.tipo))) return 'reingreso';
-        if (p.tipoServicio === 'internamiento') return p.esReingreso ? 'reingreso' : 'ingreso';
+        if (TiposServicio.tiene(p.tipoServicio, 'internamiento')) return p.esReingreso ? 'reingreso' : 'ingreso';
         return 'consulta';
     },
 

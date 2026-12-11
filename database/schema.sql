@@ -149,7 +149,7 @@ CREATE TABLE pacientes (
     ocupacion VARCHAR(100),
     
     -- Tipo de servicio
-    tipo_servicio VARCHAR(50), -- agudo, cronico, coex
+    tipo_servicio VARCHAR(200), -- uno o varios separados por coma: consulta_psiquiatria, consulta_psicologia, consulta_neuropsicologia, internamiento
     clasificacion VARCHAR(100),
     segmento_coex VARCHAR(100),
     

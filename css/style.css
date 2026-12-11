@@ -9245,6 +9245,7 @@ body.chat-abierto {
 }
 
 .hc2-tipo-coex,
+.hc2-tipo-internamiento,
 .hc2-abierta,
 .hc2-estado-abierta {
     background: var(--warning-soft, #fdf3e2);
@@ -12120,6 +12121,15 @@ body.chat-abierto {
 .modal-overlay .modal-dialog.pr-dialogo { width: min(640px, calc(100vw - 32px)); max-width: 640px; }
 .pr-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
 .pr-campos .pr-ancho { grid-column: 1 / -1; }
+.pr-etiqueta { display: block; margin-bottom: 6px; color: var(--text-dark); font-size: 13px; font-weight: 600; }
+
+/* Tipo de servicio: casillas, se pueden marcar varios (ficha y registro rápido) */
+.form-group .tipos-servicio,
+.form-group .pr-casillas { display: flex; flex-flow: row wrap; gap: 8px 18px; padding: 4px 0; }
+.form-group .tipos-servicio label,
+.form-group .pr-casillas label { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 500; cursor: pointer; }
+.form-group .tipos-servicio input[type="checkbox"],
+.form-group .pr-casillas input[type="checkbox"] { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--primary-color); cursor: pointer; }
 @media (max-width: 560px) { .pr-campos { grid-template-columns: minmax(0, 1fr); } }
 .pr-coincidencias:empty { display: none; }
 .pr-coincidencias { margin: 4px 0 14px; padding: 10px 12px; border-radius: var(--radius-sm, 8px); background: var(--bg-light); }

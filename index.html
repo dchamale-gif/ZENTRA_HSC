@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-    <link rel="stylesheet" href="css/style.css?v=20261210-3">
+    <link rel="stylesheet" href="css/style.css?v=20261211-1">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="css/tema-botengine.css?v=20261124-3">
     <link rel="stylesheet" href="css/tema-oscuro-auto.css?v=20261210-3">
@@ -634,9 +634,10 @@
                             <label class="hc2-filtro"><span>Tipo</span>
                                 <select id="hc2Tipo" class="form-input">
                                     <option value="">Todos</option>
-                                    <option value="agudo">Agudo</option>
-                                    <option value="cronico">Crónico</option>
-                                    <option value="coex">COEX</option>
+                                    <option value="consulta_psiquiatria">Psiquiatría</option>
+                                    <option value="consulta_psicologia">Psicología</option>
+                                    <option value="consulta_neuropsicologia">Neuropsicología</option>
+                                    <option value="internamiento">Internamiento</option>
                                 </select>
                             </label>
                             <label class="hc2-filtro"><span>Médico</span>
@@ -3375,14 +3376,14 @@
                         <div class="form-section-title">Tipo de Servicio</div>
                         <div class="form-row">
                             <div class="form-group">
-                                <label>Tipo de Servicio <span class="required">*</span></label>
-                                <select id="pacientTipoServicio" class="form-input" onchange="toggleClasificacionPaciente()" required>
-                                    <option value="">Seleccionar...</option>
-                                    <option value="consulta_psicologia">Consulta de Psicología</option>
-                                    <option value="consulta_psiquiatria">Consulta de Psiquiatría</option>
-                                    <option value="consulta_neuropsicologia">Consulta de Neuropsicología</option>
-                                    <option value="internamiento">Internamiento</option>
-                                </select>
+                                <label id="pacientTipoServicioTitulo">Tipo de Servicio</label>
+                                <div id="pacientTipoServicio" class="checkbox-group tipos-servicio" role="group" aria-labelledby="pacientTipoServicioTitulo" aria-describedby="pacientTipoServicioAyuda" onchange="toggleClasificacionPaciente()">
+                                    <label><input type="checkbox" value="consulta_psiquiatria"> Consulta de Psiquiatría</label>
+                                    <label><input type="checkbox" value="consulta_psicologia"> Consulta de Psicología</label>
+                                    <label><input type="checkbox" value="consulta_neuropsicologia"> Consulta de Neuropsicología</label>
+                                    <label><input type="checkbox" value="internamiento"> Internamiento</label>
+                                </div>
+                                <small id="pacientTipoServicioAyuda" class="form-help">Marque todos los que tenga el paciente, por ejemplo Psiquiatría y Psicología.</small>
                             </div>
                             <div class="form-group" id="tipoIngresoGroup" style="display:none;">
                                 <label for="pacientTipoIngreso">Ingreso</label>
@@ -6091,6 +6092,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="js/config.js?v=20261124-3"></script>
+    <script src="js/tipos-servicio.js?v=20261211-1"></script>
     <script src="js/data-normalizer.js?v=20261207-1"></script>
     <script src="js/file-utils.js?v=20261015-21"></script>
     <script src="data/demo-data.js?v=20261015-21"></script>
@@ -6102,14 +6104,14 @@
     
     <!-- Módulos Administrativos -->
     <script src="js/live-search.js?v=20261023-1"></script>
-    <script src="js/pacientes.js?v=20261210-3"></script>
+    <script src="js/pacientes.js?v=20261211-1"></script>
     <script src="js/exportar-excel.js?v=20261024-3"></script>
     <script src="js/pacientes-file-manager.js?v=20261124-3"></script>
     <script src="js/inventario-medicinas.js?v=20261110-1"></script>
     <script src="js/medicinas.js?v=20261110-1"></script>
     <script src="js/sincronizacion.js?v=20261023-2"></script>
-    <script src="js/historia-clinica-panel.js?v=20261210-1"></script>
-    <script src="js/historia-clinica.js?v=20261124-3"></script>
+    <script src="js/historia-clinica-panel.js?v=20261211-1"></script>
+    <script src="js/historia-clinica.js?v=20261211-1"></script>
     <script src="js/saldo-paciente.js?v=20261018-2"></script>
     <script src="js/saldo-paciente-facturacion-integrado.js?v=20261019-2"></script>
     <script src="js/hospitalizaciones.js?v=20261210-2"></script>
@@ -6143,9 +6145,9 @@
     <script src="js/gastos.js?v=20261029-1"></script>
     
     <!-- App Principal -->
-    <script src="js/app.js?v=20261210-3"></script>
+    <script src="js/app.js?v=20261211-1"></script>
     <script src="js/permisos.js?v=20261207-1"></script>
-    <script src="js/paciente-rapido.js?v=20261210-2"></script>
+    <script src="js/paciente-rapido.js?v=20261211-1"></script>
     <script src="js/ingreso-hospitalario.js?v=20261210-2"></script>
     <script src="js/comunicacion.js?v=20261019-1"></script>
     <script src="js/inicio.js?v=20261124-3"></script>
