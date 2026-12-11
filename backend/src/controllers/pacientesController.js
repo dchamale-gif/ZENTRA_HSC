@@ -207,7 +207,8 @@ const createPaciente = async (req, res) => {
 // ACTUALIZAR paciente
 const updatePaciente = async (req, res) => {
   const { id } = req.params;
-  
+  let client = null;
+
   try {
     const { nombre, apellido_paterno, apellido_materno, edad, fecha_nacimiento,
             genero, dpi, telefono, email, direccion, colonia, zona, 
@@ -220,7 +221,7 @@ const updatePaciente = async (req, res) => {
     console.log('\n✅ updatePaciente() iniciado para ID:', id);
 
     // Verificar que el paciente existe
-    const existing = await pool.query('SELECT id, codigo_alternativo FROM pacientes WHERE id = $1', [id]);
+    const existing = await pool.query('SELECT id, codigo_alternativo, tipo_servicio FROM pacientes WHERE id = $1', [id]);
     if (existing.rows.length === 0) {
       return res.status(404).json({ error: 'Paciente no encontrado' });
     }
@@ -237,8 +238,26 @@ const updatePaciente = async (req, res) => {
       edadCalculada = Math.floor((today - birthDate) / (365.25 * 24 * 60 * 60 * 1000));
     }
 
-    const result = await pool.query(
-      `UPDATE pacientes 
+    // Código vacío = automático. Si ya tenía un COEX/INT se conserva (borrarlo no gasta un número nuevo);
+    // si no tenía o era uno escrito a mano, recibe el siguiente: INT si está hospitalizado, si no según su servicio.
+    client = await pool.connect();
+    await client.query('BEGIN');
+    let codigoFinal = codigo;
+    if (codigo === '') {
+      if (codigosPaciente.leer(codigoAnterior)) {
+        codigoFinal = codigoAnterior;
+      } else {
+        const hosp = await client.query(
+          "SELECT 1 FROM hospitalizaciones WHERE paciente_id::text = $1::text AND estado = 'activa' LIMIT 1", [id]);
+        const prefijo = hosp.rowCount ? 'INT' : codigosPaciente.prefijoPara({
+          tipo_servicio: tipo_servicio ?? existing.rows[0].tipo_servicio
+        });
+        codigoFinal = await codigosPaciente.siguiente(client, prefijo);
+      }
+    }
+
+    const result = await client.query(
+      `UPDATE pacientes
        SET nombre = COALESCE($2, nombre),
            apellido_paterno = COALESCE($3, apellido_paterno),
            apellido_materno = COALESCE($4, apellido_materno),
@@ -278,8 +297,9 @@ const updatePaciente = async (req, res) => {
        fecha_nacimiento, genero, dpi, telefono, email, direccion, colonia, 
        zona, municipio, departamento, nacionalidad, estado_civil, profesion, ocupacion, grado_academico, tiene_hijos,
        clasificacion, segmento_coex, is_cliente, tipo_servicio, foto, notas, fecha_primer_consulta, motivo_consulta, referencia,
-       esReingreso, fechaReingreso, codigo === undefined ? null : codigo]
+       esReingreso, fechaReingreso, codigoFinal === undefined ? null : codigoFinal]
     );
+    await client.query('COMMIT');
 
     console.log('✅ Paciente actualizado:', id);
     res.status(200).json({
@@ -287,6 +307,7 @@ const updatePaciente = async (req, res) => {
       paciente: result.rows[0]
     });
   } catch (error) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
     console.error('Error en updatePaciente:', {
       message: error.message,
       code: error.code,
@@ -301,6 +322,8 @@ const updatePaciente = async (req, res) => {
       error: errorMsg,
       code: error.code
     });
+  } finally {
+    if (client) client.release();
   }
 };
 
